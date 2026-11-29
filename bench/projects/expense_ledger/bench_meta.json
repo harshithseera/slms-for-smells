@@ -1,0 +1,7 @@
+{"group": "spec_smells", "planted": [
+  {"smell": "God Class", "class": "LedgerManager"},
+  {"smell": "Cyclic Dependency", "class": "LedgerManager"},
+  {"smell": "Cyclic Dependency", "class": "ApprovalWorkflow"},
+  {"smell": "Magic Number Risk", "class": "TaxCalculator"},
+  {"smell": "Primitive Obsession", "class": "Account"}
+]}

@@ -1,0 +1,1 @@
+{"group": "spec_smells", "planted": [{"smell": "Hub-like Modularization", "class": "Dispatcher"}, {"smell": "Cyclic Dependency", "class": "Vehicle"}, {"smell": "Data Class", "class": "TripLog"}, {"smell": "Long Parameter List", "class": "Dispatcher"}]}

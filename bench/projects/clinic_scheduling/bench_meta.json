@@ -1,0 +1,7 @@
+{"group": "spec_smells", "planted": [
+  {"smell": "God Class", "class": "FrontDesk"},
+  {"smell": "Data Class", "class": "PatientRecord"},
+  {"smell": "Long Parameter List", "class": "FrontDesk"},
+  {"smell": "Primitive Obsession", "class": "PatientRecord"},
+  {"smell": "Magic Number Risk", "class": "FeePolicy"}
+]}

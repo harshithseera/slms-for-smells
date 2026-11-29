@@ -1,0 +1,12 @@
+{
+  "instances": [
+    {
+      "smell": "magic_numbers",
+      "location": "test_ledger.py::test_empty_statement",
+      "severity": "low",
+      "evidence": "It asserts that `statement('nope', ...)` raises `UnknownAccount`. The PRD names `UnknownAccount` for `deposit`, `balance` and `submit_claim`, but it never says what `statement` does for an unknown account. The UML sequence diagram doesn't say either. An implementation could reasonably raise a different `LedgerError` subclass or return an empty statement."
+    }
+  ],
+  "cost_usd": 0.12518880000000002,
+  "model": "claude-sonnet-5-5"
+}

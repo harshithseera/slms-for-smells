@@ -28,3 +28,6 @@ docs/progress_report.md
 method_b/results/
 docs/ai_usage.md
 docs/report/
+bench/runs*/
+bench/projects/devbench/
+bench/keys.env

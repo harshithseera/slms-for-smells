@@ -1,0 +1,1 @@
+{"group": "spec_smells", "planted": [{"smell": "Deep Hierarchy", "class": "FinalExam"}, {"smell": "Wide Hierarchy", "class": "Assessment"}, {"smell": "Data Class", "class": "StudentRecord"}]}

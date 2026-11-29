@@ -1,0 +1,7 @@
+{"group": "spec_smells", "planted": [
+  {"smell": "Cyclic Dependency", "class": "StockLedger"},
+  {"smell": "Cyclic Dependency", "class": "ReplenishmentPlanner"},
+  {"smell": "Cyclic Dependency", "class": "PickPlanner"},
+  {"smell": "Hub-like Modularization", "class": "FulfilmentDesk"},
+  {"smell": "Long Method", "class": "FulfilmentDesk"}
+]}

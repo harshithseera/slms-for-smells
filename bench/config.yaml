@@ -1,0 +1,59 @@
+# Shared benchmark for Method A (design advisory) and Method B (code judge + repair).
+# Secrets never go here: keys come from the environment (~/bench/keys.env on Ada, chmod 600).
+
+# The large models that write and repair code. Each runs every condition on every project.
+# All use the same prompts, temperature and output limit. None is from the Qwen family (the SLMs are Qwen).
+writers:
+  vertex:
+    provider: genai                       # google-genai; Vertex via GOOGLE_GENAI_USE_VERTEXAI + ADC
+    model: gemini-3.5-flash-lite
+    min_interval_s: 0.2
+  nim:
+    provider: openai
+    base_url: https://integrate.api.nvidia.com/v1
+    model: TODO                           # e.g. deepseek-ai/deepseek-v4-flash, checked against /v1/models
+    api_key_env: NVIDIA_API_KEY
+    min_interval_s: 1.6                   # ~40 requests/min free limit, with a margin
+
+writer_defaults:                          # identical for every writer
+  temperature: 0.2
+  max_tokens: 16384
+  seed: null
+  use_tools: false                        # fenced code blocks: works the same on every provider
+  timeout_s: 600
+  max_retries: 6
+
+# Method B's code judge (Ollama, one server per GPU). Same settings as Method B's own runs.
+judge_code:
+  base_urls: [http://localhost:11434/v1]
+  model: qwen2.5-coder:7b
+  temperature: 0
+  seed: 42
+  max_tokens: 1024
+  json_mode: false
+  timeout_s: 300
+
+# Method A's fine-tuned adapters (Qwen2.5-1.5B-Instruct 4-bit + LoRA), relative to method_a/
+adapters:
+  design: design_smell_lora
+  code: code_smell_lora
+
+# Fixed order. A partial run still compares every writer on the first projects.
+# Group "spec_smells": design smells planted in the spec (Method A's target);
+# group "clean_spec": realistic specs that tempt code smells (Method B's target). Alternate them.
+projects:
+  - {name: shop_orders,     dir: ../method_b/data/projects, group: clean_spec}
+  - {name: clinic_scheduling, dir: projects,                  group: spec_smells}
+  - {name: hone,            dir: projects/devbench,         group: clean_spec}
+  - {name: warehouse_ops, dir: projects,                  group: spec_smells}
+  - {name: event_scheduler, dir: ../method_b/data/projects, group: clean_spec}
+  - {name: course_portal, dir: projects,                  group: spec_smells}
+  - {name: readtime,        dir: projects/devbench,         group: clean_spec}
+  - {name: expense_ledger, dir: projects,                  group: spec_smells}
+  - {name: particle-swarm-optimization, dir: projects/devbench, group: clean_spec}
+  - {name: fleet_dispatch, dir: projects,                  group: spec_smells}
+pilot_projects:
+  - {name: library_system,  dir: ../method_b/data/projects, group: clean_spec}
+
+repeats: 3
+runs_dir: runs

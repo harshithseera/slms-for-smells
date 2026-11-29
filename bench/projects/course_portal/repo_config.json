@@ -1,0 +1,18 @@
+{
+    "language": "python",
+    "PRD": "docs/PRD.md",
+    "UML_class": "docs/UML_class.md",
+    "UML_sequence": "docs/UML_sequence.md",
+    "architecture_design": "docs/architecture_design.md",
+    "unit_tests": "unit_tests",
+    "required_files": [],
+    "unit_test_script": "pytest unit_tests",
+    "code_file_DAG": {
+        "portal/errors.py": [],
+        "portal/assessments.py": ["portal/errors.py"],
+        "portal/records.py": ["portal/errors.py", "portal/assessments.py"],
+        "portal/grading.py": ["portal/records.py"],
+        "portal/transcripts.py": ["portal/records.py", "portal/grading.py"],
+        "portal/service.py": ["portal/errors.py", "portal/assessments.py", "portal/records.py", "portal/grading.py", "portal/transcripts.py"]
+    }
+}

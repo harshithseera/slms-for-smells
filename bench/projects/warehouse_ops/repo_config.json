@@ -1,0 +1,18 @@
+{
+    "language": "python",
+    "PRD": "docs/PRD.md",
+    "UML_class": "docs/UML_class.md",
+    "UML_sequence": "docs/UML_sequence.md",
+    "architecture_design": "docs/architecture_design.md",
+    "unit_tests": "unit_tests",
+    "required_files": [],
+    "unit_test_script": "pytest unit_tests",
+    "code_file_DAG": {
+        "warehouse/errors.py": [],
+        "warehouse/inventory.py": ["warehouse/errors.py"],
+        "warehouse/shipping.py": ["warehouse/errors.py"],
+        "warehouse/desk.py": ["warehouse/errors.py", "warehouse/inventory.py", "warehouse/shipping.py"],
+        "warehouse/reports.py": ["warehouse/desk.py"],
+        "warehouse/api.py": ["warehouse/desk.py", "warehouse/reports.py"]
+    }
+}
