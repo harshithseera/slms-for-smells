@@ -68,6 +68,7 @@ Location is `Class.method` or `Class.attribute`. This model does not output seve
 
 ## Limitations (state these when relevant)
 
-- Training labels come from string rules (comma counts, the word "And" in a method name, specific attribute names), so the model has probably learned those rules. Real diagrams with different naming may be missed or misflagged.
-- Findings are predictions from signatures only. Confirm them against the generated code with an independent tool.
+- Training labels come from deterministic rules in `smell_rules.py` (top-level parameter count, word-boundary `And` count in method names, primitive-typed domain/numeric attributes). This measures rule recovery under distribution shift; report the rule-based parser as a 100% baseline.
+- `Long Method` is a name heuristic because class diagrams contain no method bodies.
+- Findings are predictions from signatures only. Confirm them against the generated code with independent static checks (AST, pylint, radon) and per-smell persistence analysis.
 - Duplicate Code is untrained and needs comparison across classes, which the model sees only within one chunk of the diagram. Treat it as a hint.

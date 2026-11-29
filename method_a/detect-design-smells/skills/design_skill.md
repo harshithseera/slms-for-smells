@@ -41,16 +41,18 @@ The adapter was not trained on these. Including them in the inference prompt tes
 
 ## Output format
 
-The tool returns JSON:
+The v2 reasoned tool returns a single JSON object containing evidence first, then smells:
 
 ```json
-[
-  {"smell": "God Class", "class": "OrderService", "severity": "high"},
-  {"smell": "Insufficient Modularization", "class": "TaxCalculator", "severity": "medium"}
-]
+{
+  "metrics": [{"class": "OrderService", "methods": 14, "attributes": 2, "out": 5, "in": 1}],
+  "cycles": [],
+  "hierarchies": [],
+  "smells": [{"smell": "God Class", "class": "OrderService"}]
+}
 ```
 
-`[]` means no design smells detected.
+Use `smell_rules.extract_findings` to parse either the v2 reasoned object or a v1 bare JSON array, and compute severity deterministically with `smell_rules.design_severity(smell, cls, parsed_obj)` instead of predicting it. An empty `"smells": []` (or `[]`) means no design smells detected.
 
 ## Building the DAD rows
 
@@ -58,11 +60,11 @@ Use this fixed table schema, with IDs `D1, D2...` for design findings, sorted hi
 
 | ID | Smell | Location | Severity | Explanation | Suggested fix |
 
-Location is the class name returned by the model. Take the explanation and fix from the tables above. For findings from the **unseen** table, start the explanation with `[untrained probe]` so readers know to trust them less.
+Location is the class name returned by the model, except **Cyclic Dependency** findings, which are grouped into **one row per cycle** (e.g., `CartService -> PricingService -> DiscountService -> CartService`). Take the explanation and fix from the tables above, and append the model's evidence (`metrics`, `cycles`, `hierarchies`). For findings from the **unseen** table, start the explanation with `[untrained probe]` so readers know to trust them less.
 
 ## Limitations (state these when relevant)
 
-- The detector was fine-tuned on synthetic diagrams whose labels come from metric thresholds (method counts, dependency counts, hierarchy depth). Treat findings as flags to check, not ground truth.
-- Severity is the model's own estimate and is the least reliable output.
+- The detector was fine-tuned on synthetic diagrams whose labels come from deterministic rules in `smell_rules.py` (method counts, dependency counts, hierarchy depth/width, SCCs). This measures rule recovery under distribution shift, not human-validated smell accuracy; report the rule-based parser as a 100% baseline.
+- Severity is computed deterministically from the model's extracted metrics via `smell_rules.design_severity` (v1 predicted severity scored ~52.5%).
 - Untrained smells are a generalization probe. Several of them (Feature Envy, Refused Bequest, Divergent Change, Shotgun Surgery) depend on method bodies or change history that a class diagram does not show, so expect low precision and treat them as hints only.
-- Large diagrams may exceed the 3072-token context window; split them if so.
+- Large diagrams may exceed the 4096-token context window (v2; 3072 for v1); split them if so.
