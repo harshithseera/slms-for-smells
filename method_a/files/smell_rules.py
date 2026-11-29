@@ -261,12 +261,20 @@ def analyze_code(diagram):
 def code_target(diagram): return json.dumps(analyze_code(diagram), separators=(",", ":"))
 
 # ----------------------------------------------------------------------------- output extraction + scoring
+def _clean_evidence(obj):
+    """Drop malformed evidence rows (e.g. Gemini writing metrics as strings) so lookups on them can't crash."""
+    if isinstance(obj, dict):
+        for k, t in (("metrics", dict), ("hierarchies", dict), ("cycles", list)):
+            if k in obj:
+                obj[k] = [x for x in obj[k] if isinstance(x, t)] if isinstance(obj[k], list) else []
+    return obj
+
 def extract_obj(raw):
     txt = re.sub(r"^```(?:json)?|```$", "", raw.strip(), flags=re.M).strip()
-    try: return json.loads(txt)
+    try: return _clean_evidence(json.loads(txt))
     except Exception:
         m = re.search(r"[\[{].*[\]}]", txt, re.S)
-        try: return json.loads(m.group(0)) if m else None
+        try: return _clean_evidence(json.loads(m.group(0))) if m else None
         except Exception: return None
 
 def extract_findings(raw):
