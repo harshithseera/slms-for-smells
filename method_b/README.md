@@ -67,7 +67,7 @@ smells scan data/mock_codebase/gymdesk --labels data/mock_codebase/labels.yaml -
 ```
 | option | effect |
 |---|---|
-| `--labels FILE` | score against a ground-truth file (format in section 6) |
+| `--labels FILE` | score against a ground-truth file (format in section 7) |
 | `--include DIR …` | only scan these subfolders. Tests (`tests/`, `unit_tests/`, `test_*.py`, `conftest.py`) are always skipped |
 | `--max-per-smell N` | randomly sample at most N candidates per smell (`--seed` for reproducibility) |
 | `--review-csv FILE` | one row per candidate: code, SLM verdict, evidence, fix, and empty columns for a human label |
@@ -155,13 +155,47 @@ smells run --mode baseline --project library_system --repeats 3 --set pilot --co
 separately. It reads `results/runs/`, so it doesn't include sets saved elsewhere with `--out`.
 Use `smells compare results/runs/NAME` to see one set.
 
-### 5. Other commands
+### 5. Label smells by hand: `smells label`
+People label **all the generated code** without knowing which run it came from.
+```bash
+# 1. Create the packet. --second 2 also gives 2 random runs to a second person.
+smells label make results/runs/part1a --out results/labels/part1a --second 2 \
+  --config configs/benchmark.yaml
+
+# 2. Each person follows INSTRUCTIONS.md and fills in labels.csv and review.csv.
+
+# 3. Compare the labels (this doesn't use the key), then discuss any differences
+#    and correct labels.csv.
+smells label agree results/labels/part1a results/labels/part1a_second
+
+# 4. Count the smells. Add --decide to apply the Part 1a rule.
+smells label score results/labels/part1a --decide
+```
+- **Blind:** runs get random item numbers. Modes, test results and model verdicts aren't in
+  the packet. Send each person **only their own packet folder**, never the key
+  (`part1a.key.json`), and don't open the key until labelling is done.
+- **Complete:** scoring is refused until every file is marked `yes` in `review.csv`. Invalid
+  labels and edited code are refused too, with every label problem listed at once.
+- **Same size limits as the rules:** `sizes.csv` lists every function without showing which
+  ones are over a limit. A function over a limit is only a smell if it also meets the definition.
+- **Original labels are kept:** the first `agree` or `score` saves `original_labels.csv`.
+  Agreement always uses the originals, and scores use the corrected `labels.csv`.
+- **Agreement** is 2 × smells found by both ÷ all smells found by either person, counted
+  per person. Cohen's kappa doesn't apply, because there's no fixed list of candidates.
+- **Fixed rule:** `decision_rule` is copied from the config into the key when the packet is
+  made, and `--decide` uses that copy. The decision is **provisional** if any run has missing
+  files, syntax errors, failing tests or missing results.
+
+Scores are saved in `results/labels/part1a.scores.json`. Use `--modes` and `--repeats` with
+`make` to label only some of a set's runs.
+
+### 6. Other commands
 ```bash
 smells detect --config configs/dev.yaml       # seeded duplicated-logic snippets (data/seeded)
 smells reference --project library_system     # the hidden tests pass on the reference code
 ```
 
-### 6. Using your own codebase
+### 7. Using your own codebase
 - **Scan only:** point `smells scan` at the folder. Use `--include` for the package
   directory if the repo also has docs or tooling.
 - **Repair:** also needs a test environment with the project's dependencies:
@@ -185,7 +219,7 @@ smells reference --project library_system     # the hidden tests pass on the ref
   `target` is a `Class.method` or function name. For duplicated logic and data clumps it is
   the functions, joined with `|`.
 
-### 7. Configuration (`configs/dev.yaml`, layered on `dev.example.yaml`)
+### 8. Configuration (`configs/dev.yaml`, layered on `dev.example.yaml`)
 | key | meaning |
 |---|---|
 | `models.codegen` | the code-writing LLM (OpenAI-compatible: `base_url`, `model`, `api_key_env`, `temperature`, `extra_body`) |
@@ -193,11 +227,12 @@ smells reference --project library_system     # the hidden tests pass on the ref
 | `in_loop.judges` / `in_loop.static_only_smells` | which smells the SLM judges / which the rules decide |
 | `judge.show_gate_reason`, `judge.show_gate_reason_for`, `judge.reject_checklist` | prompt switches (the defaults are the best-measured setting) |
 | `gates.*` | rule thresholds (long method lines/complexity, parameter count, duplicate similarity) |
+| `decision_rule` | Part 1a cutoffs, copied into the label key when a packet is made |
 
 Freeze `configs/benchmark.yaml` (exact model ids, settings and date) before collecting
 numbers you report.
 
-### 8. Troubleshooting
+### 9. Troubleshooting
 | symptom | fix |
 |---|---|
 | `Connection refused` for the judge | start Ollama: `OLLAMA_CONTEXT_LENGTH=8192 ollama serve` |

@@ -55,6 +55,14 @@ eval:
   python: null               # interpreter for hidden tests; null = a per-project venv
   test_timeout_s: 300
 
+# Part 1a decision rule (see plan.md): smells per repeat, averaged over the repeats. It is
+# copied into the label key before labelling starts, and the decision uses that copy.
+decision_rule:
+  projects: [shop_orders, event_scheduler]
+  repeats: 3
+  min_total: 10
+  min_per_project: 3
+
 paths:
   projects: data/projects   # self-made design projects, in DevBench's layout
   runs: results/runs

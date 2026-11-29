@@ -59,9 +59,10 @@ during generation                     |
 - [x] gymdesk detection, current skill files: precision 0.88, recall 0.93
 - [x] One-pass repair experiments on gymdesk, HTTPie and MkDocs
 - [x] Code for `baseline`, `in_loop` and `in_loop_static` generation
-- [x] Unit tests pass (95, using fake models)
+- [x] Unit tests pass (134, using fake models)
 - [ ] Usable generation results (the saved run folders contain no files)
-- [ ] Part 1a tools and results
+- [x] Part 1a tools
+- [ ] Part 1a results
 - [ ] Part 1b or Part 2, as chosen by the decision rule
 
 ---
@@ -102,21 +103,26 @@ Use fake models for this phase.
       only part of the smell set, so human labels are the main smell measure
 
 ### Human labels
-- [ ] Create label sheets that cover **all the code**, not only gate candidates. Include
+- [x] Create label sheets that cover **all the code**, not only gate candidates. Include
       the smell definitions and enough context to judge cross-file smells
-- [ ] Count one smell at one target as one instance. Count each related group of
+- [x] Count one smell at one target as one instance. Count each related group of
       duplicates or data clumps once
-- [ ] Allow smell, not a smell and borderline labels. Leave borderline cases out of the
+- [x] Allow smell, not a smell and borderline labels. Leave borderline cases out of the
       main counts and report them separately
-- [ ] Hide run details and model verdicts. Shuffle files when comparing methods, and
-      keep the key separate
-- [ ] Have a second person label a random sample independently. Report agreement before
-      resolving differences, and save the original labels
+- [x] Hide run details and model verdicts. Shuffle the runs, and keep the key separate
+- [x] Use the static rules' size limits for long methods and long parameter lists. Show
+      the sizes of every function, without marking those over a limit
+- [x] Don't score until every file is marked as reviewed. Reject invalid labels and
+      changed code
+- [x] Save the decision rule with the key before labelling, and use that copy to decide
+- [x] Support a second person labelling a random sample independently. Report agreement
+      before resolving differences, and save the original labels
 
 ### Tests
 - [x] Test resume, failure types and summaries
 - [x] Check that hidden content never appears in prompts
-- [ ] All unit tests pass
+- [x] Test labelling, agreement, scoring and the decision rule's limits
+- [x] All unit tests pass
 
 **Done when:** a baseline run with a fake model can be resumed, scored, labelled and
 summarised.
@@ -156,13 +162,25 @@ If a later bug affects results, fix it, tag a new version and rerun everything a
   smells run --mode baseline --project shop_orders event_scheduler --repeats 3 \
     --set part1a --config configs/benchmark.yaml
   ```
-- [ ] Run the hidden tests and quality checks, then label all the code
+- [ ] Check that every run has its hidden-test and quality results
+- [ ] Create the label packet, with 2 of the 6 runs also given to a second person:
+  ```bash
+  smells label make results/runs/part1a --out results/labels/part1a --second 2 \
+    --config configs/benchmark.yaml
+  ```
+- [ ] Label all the code. Keep the key and run results hidden until labelling is done
+- [ ] Measure agreement before fixing any differences, then count the smells:
+  ```bash
+  smells label agree results/labels/part1a results/labels/part1a_second
+  smells label score results/labels/part1a
+  ```
 - [ ] Report smells by type, project and repeat, alongside code size and test results
 - [ ] Investigate missing files, import failures and low test pass rates before applying
       the rule: incomplete code can look clean. Keep model failures. If the cause is a
       pipeline bug, fix it and rerun all six runs
-- [ ] Apply the rule and record the decision before running any feedback mode on the
-      main projects
+- [ ] Apply the rule with `smells label score results/labels/part1a --decide`. Record the
+      decision before running any feedback mode on the main projects. A provisional
+      decision means that some code must be investigated first
 
 ### Decision rule
 There are **enough smells** if both conditions hold across the three repeats:

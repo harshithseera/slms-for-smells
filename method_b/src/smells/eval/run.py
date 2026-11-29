@@ -249,6 +249,26 @@ def cmd_stats(a) -> None:
           f"{len(d['generation']['runs'])} generation runs -> {a.out or 'results/report_stats.md'}")
 
 
+def cmd_label(a) -> None:
+    from smells.eval import labels
+
+    try:
+        if a.action == "make":
+            cfg = load_config(a.config)
+            key = labels.make(Path(a.set_dir), Path(a.out), resolve_path(cfg, "projects"), cfg["gates"],
+                              cfg.get("decision_rule"), a.modes, a.repeats, a.second, a.seed)
+            print(f"{len(key['items'])} items -> {a.out} (start with INSTRUCTIONS.md)")
+            if key["second_items"]:
+                print(f"second person: {len(key['second_items'])} items -> {a.out}_second")
+            print(f"key: {a.out}.key.json (don't open it until labelling and agreement are done)")
+        elif a.action == "agree":
+            print(labels.format_agreement(labels.agree(Path(a.first), Path(a.second))))
+        else:
+            print(labels.format_scores(labels.score(Path(a.packet), Path(a.key) if a.key else None, a.decide)))
+    except (labels.LabelError, FileNotFoundError) as e:
+        raise SystemExit(str(e))
+
+
 def cmd_check(a) -> None:
     raise SystemExit(0 if check_models(load_config(a.config)) else 1)
 
@@ -315,6 +335,24 @@ def main(argv: list[str] | None = None) -> None:
     stp = sub.add_parser("stats", help="collect report-ready statistics from all results into one Markdown file")
     stp.add_argument("--out", default=None)
     stp.set_defaults(fn=cmd_stats)
+    lb = sub.add_parser("label", help="blind human labelling of all the code in a run set")
+    lsub = lb.add_subparsers(dest="action", required=True)
+    lm = lsub.add_parser("make", help="create a blind label packet from a run set")
+    lm.add_argument("set_dir", help="e.g. results/runs/part1a")
+    lm.add_argument("--out", required=True, help="new packet folder; the key is saved next to it")
+    lm.add_argument("--modes", nargs="+", choices=MODES, default=None, help="only these modes (default: all)")
+    lm.add_argument("--repeats", nargs="+", type=int, default=None, help="only these repeats (default: all)")
+    lm.add_argument("--second", type=int, default=0, metavar="N", help="also give N random items to a second person")
+    lm.add_argument("--seed", type=int, default=None, help="shuffle seed (default: random, saved in the key)")
+    lm.add_argument("--config", default=None)
+    la = lsub.add_parser("agree", help="compare two people's labels (doesn't use the key)")
+    la.add_argument("first")
+    la.add_argument("second")
+    ls = lsub.add_parser("score", help="check the labels, then count smells per run")
+    ls.add_argument("packet")
+    ls.add_argument("--key", default=None, help="default: <packet>.key.json")
+    ls.add_argument("--decide", action="store_true", help="apply the decision rule saved in the key (Part 1a)")
+    lb.set_defaults(fn=cmd_label)
     k = sub.add_parser("check", help="ping the configured models before a real run")
     k.add_argument("--config", default=None)
     k.set_defaults(fn=cmd_check)
