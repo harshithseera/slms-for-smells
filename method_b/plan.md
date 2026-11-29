@@ -59,7 +59,7 @@ during generation                     |
 - [x] gymdesk detection, current skill files: precision 0.88, recall 0.93
 - [x] One-pass repair experiments on gymdesk, HTTPie and MkDocs
 - [x] Code for `baseline`, `in_loop` and `in_loop_static` generation
-- [x] Unit tests pass (63, using fake models)
+- [x] Unit tests pass (95, using fake models)
 - [ ] Usable generation results (the saved run folders contain no files)
 - [ ] Part 1a tools and results
 - [ ] Part 1b or Part 2, as chosen by the decision rule
@@ -84,19 +84,21 @@ Run all commands from `method_b/` with the virtualenv active.
 Use fake models for this phase.
 
 ### Runs and summaries
-- [ ] Give every run a stable ID, and resume without repeating completed runs
-- [ ] Separate infrastructure failures (quota, network, server) from model failures
+- [x] Give every run a stable ID, and resume without repeating completed runs (`--set`)
+- [x] Separate infrastructure failures (quota, network, server) from model failures
       (missing, invalid or incorrect code). Rerun only infrastructure failures, and keep
-      model failures in the results
-- [ ] Stop cleanly when the API quota runs out. Don't score partial output as a
+      model failures in the results. Pipeline errors are separate: fix them before rerunning
+- [x] Stop cleanly when the API quota runs out. Don't score partial output as a
       completed run
-- [ ] Add generation runs to `smells stats`: individual results, means and ranges for
+- [x] Add generation runs to `smells stats`: individual results, means and ranges for
       tests, smell counts, code size, calls, tokens and time
 
 ### Quality checks
-- [ ] Add pylint's `magic-value-comparison` check (`pylint.extensions.magic_value`). It
-      only covers literals in comparisons, so report it separately
-- [ ] Keep the existing pylint, maintainability and import-cycle checks. Pylint covers
+- [x] Add pylint's `magic-value-comparison` check (`pylint.extensions.magic_value`). It
+      only covers literals in comparisons, so report it separately. It also flags
+      strings, so count numbers separately
+- [x] Report pylint failures as errors, never as zero smells
+- [x] Keep the existing pylint, maintainability and import-cycle checks. Pylint covers
       only part of the smell set, so human labels are the main smell measure
 
 ### Human labels
@@ -112,8 +114,8 @@ Use fake models for this phase.
       resolving differences, and save the original labels
 
 ### Tests
-- [ ] Test resume, failure types and summaries
-- [ ] Check that hidden content never appears in prompts
+- [x] Test resume, failure types and summaries
+- [x] Check that hidden content never appears in prompts
 - [ ] All unit tests pass
 
 **Done when:** a baseline run with a fake model can be resumed, scored, labelled and
@@ -152,7 +154,7 @@ If a later bug affects results, fix it, tag a new version and rerun everything a
       before retries):
   ```bash
   smells run --mode baseline --project shop_orders event_scheduler --repeats 3 \
-    --config configs/benchmark.yaml
+    --set part1a --config configs/benchmark.yaml
   ```
 - [ ] Run the hidden tests and quality checks, then label all the code
 - [ ] Report smells by type, project and repeat, alongside code size and test results

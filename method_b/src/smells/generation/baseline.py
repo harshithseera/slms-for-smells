@@ -27,5 +27,5 @@ def generate(ctx: RunContext) -> dict[str, str]:
     return written
 
 
-def run(project: Project, config: dict, out_dir: Path, llm=None, slm=None, run_tests: bool = True) -> Path:
-    return execute_run(MODE, project, config, out_dir, generate, llm=llm, run_tests=run_tests)
+def run(project: Project, config: dict, out_dir: Path, llm=None, slm=None, run_tests: bool = True, **ids) -> Path:
+    return execute_run(MODE, project, config, out_dir, generate, llm=llm, run_tests=run_tests, **ids)

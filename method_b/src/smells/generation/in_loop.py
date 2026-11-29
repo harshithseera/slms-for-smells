@@ -158,8 +158,9 @@ def final_pass(ctx: RunContext, monitor: Monitor, gen: UnitGenerator, written: d
 
 
 def run(project: Project, config: dict, out_dir: Path, llm=None, slm=None, run_tests: bool = True,
-        use_slm: bool = True) -> Path:
+        use_slm: bool = True, **ids) -> Path:
     """use_slm=False gives the 'static rules only' ablation of the monitor."""
     if not use_slm:
-        return execute_run("in_loop_static", project, config, out_dir, generate, llm=llm, run_tests=run_tests)
-    return execute_run(MODE, project, config, out_dir, generate, llm=llm, slm=slm, needs_slm=True, run_tests=run_tests)
+        return execute_run("in_loop_static", project, config, out_dir, generate, llm=llm, run_tests=run_tests, **ids)
+    return execute_run(MODE, project, config, out_dir, generate, llm=llm, slm=slm, needs_slm=True, run_tests=run_tests,
+                       **ids)

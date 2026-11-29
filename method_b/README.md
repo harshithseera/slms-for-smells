@@ -137,6 +137,24 @@ feedback. `in_loop_static` uses rules only. `--project all` runs every project i
 `data/projects/`, and `--repeats N` repeats each run. Outputs:
 `results/runs/<run_id>/{generated/, events.jsonl, summary.json}`.
 
+**Use `--set NAME` for any run you will report.** Runs then get stable ids
+(`<project>__<mode>__r<repeat>`) in `results/runs/NAME/`, and running the same command again resumes:
+```bash
+smells run --mode baseline --project library_system --repeats 3 --set pilot --config configs/dev.yaml
+```
+- Finished runs are skipped. Model failures (missing, invalid or wrong code) count as
+  finished and stay in the results.
+- A quota, network, server or pipeline error stops the command, and the partial code isn't
+  scored. Run the same command again to retry it. The old attempt is kept in `_failed/`.
+- If only the tests or quality checks failed, they are rerun without generating code again.
+- A set can't mix setups. If the config, pipeline code, skills or project files change, use
+  a new set name. Changes to evaluation code (`eval/`) are allowed.
+- Each repeat finishes before the next starts, and the mode order rotates.
+
+`smells stats` reports sets per run, plus the mean and range, and lists unfinished runs
+separately. It reads `results/runs/`, so it doesn't include sets saved elsewhere with `--out`.
+Use `smells compare results/runs/NAME` to see one set.
+
 ### 5. Other commands
 ```bash
 smells detect --config configs/dev.yaml       # seeded duplicated-logic snippets (data/seeded)
@@ -184,7 +202,7 @@ numbers you report.
 |---|---|
 | `Connection refused` for the judge | start Ollama: `OLLAMA_CONTEXT_LENGTH=8192 ollama serve` |
 | Gemini `400 … Unknown name "seed"` | set `seed: null` under `models.codegen` |
-| Gemini `429` rate limits | handled automatically: retries with backoff, honouring `Retry-After` |
+| Gemini `429` rate limits | retried with backoff, honouring `Retry-After`. If the quota has run out, `smells run` stops: use `--set` and run the same command again later |
 | judge always says `{"findings": []}` | `json_mode` is on: set `models.judge_code.json_mode: false` |
 | a repaired suite shows 0% | usually one file fails to import: see `repair.json` (`import_error`) and run `smells attribute` |
 | slow scans | expected on a fanless laptop (8–30 s per call). Plug in, close heavy apps, or use `--max-per-smell` |

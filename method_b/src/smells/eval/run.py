@@ -12,40 +12,83 @@ from smells.config import load_config, resolve_path
 MODES = ("baseline", "in_loop", "in_loop_static")  # baseline = single pass, the reference for in-loop
 
 
-def _run_mode(mode: str, project, cfg: dict, out: Path, run_tests: bool) -> Path:
+def _run_mode(mode: str, project, cfg: dict, out: Path, run_tests: bool, **ids) -> Path:
     if mode == "baseline":
         from smells.generation.baseline import run
-    elif mode in ("in_loop", "in_loop_static"):
-        from smells.generation.in_loop import run
 
-        return run(project, cfg, out, run_tests=run_tests, use_slm=mode == "in_loop")
-    return run(project, cfg, out, run_tests=run_tests)
+        return run(project, cfg, out, run_tests=run_tests, **ids)
+    from smells.generation.in_loop import run
+
+    return run(project, cfg, out, run_tests=run_tests, use_slm=mode == "in_loop", **ids)
+
+
+def _run_line(s: dict) -> str:
+    t, q = s.get("tests") or {}, s.get("quality") or {}
+    errors = "".join(f" {k}_error={v['error']!r}" for k, v in (("tests", t), ("quality", q)) if "error" in v)
+    return (f"  -> {s['run_id']}: status={s['status']} pass_rate={t.get('pass_rate')} "
+            f"pylint_smells={q.get('pylint_smells')} density/kloc={q.get('smell_density_per_kloc')} "
+            f"gen_s={s['generation_s']}{errors}")
 
 
 def cmd_run(a) -> None:
+    from smells.generation import runset
+    from smells.generation.driver import rescore
+
     cfg = load_config(a.config)
     projects_dir = resolve_path(cfg, "projects")
-    projects = list_projects(projects_dir) if a.project == ["all"] else a.project
+    names = list_projects(projects_dir) if a.project == ["all"] else a.project
+    projects = {n: load_project(projects_dir, n) for n in dict.fromkeys(names)}
+    modes = list(dict.fromkeys(a.mode))
     out = Path(a.out) if a.out else resolve_path(cfg, "runs")
-    for name in projects:
-        for mode in a.mode:
-            for _ in range(a.repeats):
-                print(f"[{mode}] {name} ...", flush=True)
-                code_dir = _run_mode(mode, load_project(projects_dir, name), cfg, out, not a.no_tests)
-                s = json.loads((code_dir.parent / "summary.json").read_text())
-                t = s.get("tests", {})
-                q = s["quality"]
-                print(f"  -> {code_dir.parent.name}: status={s['status']} pass_rate={t.get('pass_rate')} "
-                      f"pylint_smells={q['pylint_smells']} density/kloc={q['smell_density_per_kloc']} "
-                      f"gen_s={s['generation_s']}", flush=True)
+    if a.set is not None:
+        try:
+            out = runset.open_run_set(out, a.set, cfg, list(projects.values()))
+        except (runset.RunSetMismatch, ValueError) as e:
+            raise SystemExit(str(e))
+    for rep, name, mode in runset.schedule(list(projects), modes, a.repeats):
+        ids = {}
+        if a.set:
+            rid = runset.run_id(name, mode, rep)
+            ids = {"run_id": rid, "tags": {"set": a.set, "repeat": rep}}
+            old = runset.read_summary(out / rid)
+            if runset.is_complete(old):
+                if not a.no_tests and runset.needs_scoring(old):
+                    print(f"[score again] {rid}", flush=True)
+                    print(_run_line(rescore(out / rid, projects[name], cfg)), flush=True)
+                else:
+                    print(f"[done already] {rid}", flush=True)
+                continue
+            if (out / rid).exists():
+                print(f"[retry] {rid}: unfinished attempt kept in {runset.archive_attempt(out / rid)}", flush=True)
+        print(f"[{mode}] {name} (repeat {rep}) ...", flush=True)
+        code_dir = _run_mode(mode, projects[name], cfg, out, not a.no_tests, **ids)
+        s = runset.read_summary(code_dir.parent)
+        print(_run_line(s), flush=True)
+        if not runset.is_complete(s):
+            hint = {"quota": "API rate limit or quota reached. Run the same command again later",
+                    "infrastructure": "Network or server problem. Run the same command again once it is fixed",
+                    }.get(s["outcome"], "This is a pipeline or config problem, not a model result. Fix it first")
+            resume = " (finished runs will be skipped)" if a.set else " (use --set to make runs resumable)"
+            raise SystemExit(f"Stopped: {s['status']}\n{hint}{resume}.")
 
 
 def load_summaries(runs_dir: Path) -> list[dict]:
-    return [json.loads(p.read_text()) for p in sorted(Path(runs_dir).glob("*/summary.json"))]
+    """Summaries of single runs and of runs in sets. Archived attempts are left out."""
+    from smells.generation.runset import FAILED_DIR
+
+    runs_dir = Path(runs_dir)
+    paths = [*runs_dir.glob("*/summary.json"), *runs_dir.glob("*/*/summary.json")]
+    return [json.loads(p.read_text()) for p in sorted(paths)
+            if not {FAILED_DIR, "generated"} & set(p.relative_to(runs_dir).parts)]
 
 
 def cmd_compare(a) -> None:
-    rows = load_summaries(Path(a.runs_dir))
+    found = load_summaries(Path(a.runs_dir))
+    # summaries written before outcomes were recorded have only a status
+    rows = [s for s in found if s.get("outcome", "complete" if s["status"] == "ok" else None) == "complete"
+            and "error" not in s.get("quality", {"error": 1})]
+    if len(rows) < len(found):
+        print(f"left out {len(found) - len(rows)} unfinished or unscored runs", file=sys.stderr)
     cols = ["project", "mode", "status", "pass", "tests", "loc", "code/kloc", "MI", "cycles", "dups",
             "fix_rnds", "oscill", "llm_tok", "slm_calls", "gen_s"]
     table = []
@@ -202,7 +245,8 @@ def cmd_stats(a) -> None:
     from smells.eval.report_stats import write
 
     d = write(Path(a.out) if a.out else None)
-    print(f"{len(d['scans'])} scans, {len(d['repairs'])} repair runs -> {a.out or 'results/report_stats.md'}")
+    print(f"{len(d['scans'])} scans, {len(d['repairs'])} repair runs, "
+          f"{len(d['generation']['runs'])} generation runs -> {a.out or 'results/report_stats.md'}")
 
 
 def cmd_check(a) -> None:
@@ -217,6 +261,8 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--project", nargs="+", required=True, help="project names or 'all'")
     r.add_argument("--config", default=None)
     r.add_argument("--repeats", type=int, default=1)
+    r.add_argument("--set", default=None, metavar="NAME",
+                   help="named run set: stable run ids, resume by running the same command again")
     r.add_argument("--out", default=None)
     r.add_argument("--no-tests", action="store_true")
     r.set_defaults(fn=cmd_run)

@@ -4,6 +4,7 @@ Reads (whatever exists; unfinished runs are skipped):
   results/scan_code_7b*.json      labelled gymdesk scans (precision/recall, ablations, judge temperature)
   results/{httpie,mkdocs}_7b*.json real-code scans (confirm rates, reject-rule use, evidence checks)
   results/repair/*/repair.json     repair runs (+ attribution.json): tests, breakage, churn, cost
+  results/runs/<set>/*/summary.json generation run sets (smells run --set): tests, quality, cost
 """
 from __future__ import annotations
 
@@ -131,11 +132,83 @@ def repair_stats(run: Path) -> dict | None:
     return out
 
 
+def generation_stats(runs_dir: Path) -> dict:
+    """Complete runs from run sets. Anything unfinished or unscored is listed, not averaged."""
+    from smells.generation.runset import FAILED_DIR, is_complete, needs_scoring
+
+    runs, problems, failed = [], [], Counter()
+    for path in sorted(Path(runs_dir).glob("*/set.json")):
+        set_dir = path.parent
+        failed[set_dir.name] += sum(1 for p in (set_dir / FAILED_DIR).glob("*") if p.is_dir())
+        for run in sorted(p for p in set_dir.iterdir() if p.is_dir() and p.name != FAILED_DIR):
+            s = _load(run / "summary.json")
+            if not is_complete(s):
+                problems.append({"set": set_dir.name, "run": run.name,
+                                 "problem": s["status"] if s else "no summary (interrupted or still running)"})
+                continue
+            if needs_scoring(s):
+                problems.append({"set": set_dir.name, "run": run.name, "problem": "tests or quality checks missing"})
+                continue
+            q, t = s["quality"], s["tests"]
+            runs.append({
+                "set": set_dir.name, "project": s["project"], "mode": s["mode"], "repeat": s["repeat"],
+                "passed": t["passed"], "reference_tests": t["reference_tests"], "pass_rate": t["pass_rate"],
+                "missing_files": len(q["missing_files"]), "syntax_errors": q["syntax_errors"], "loc": q["loc"],
+                "pylint_smells": q["pylint_smells"], "pylint_per_kloc": q["smell_density_per_kloc"],
+                "magic_numbers_compared": q["pylint_magic_comparisons"]["numbers"],
+                "maintainability": q["maintainability_index_mean"], "import_cycles": q["import_cycles"],
+                "llm_calls": s["llm_calls"], "llm_tokens": s["llm_tokens_in"] + s["llm_tokens_out"],
+                "slm_calls": s["slm_calls"], "slm_tokens": s["slm_tokens_in"] + s["slm_tokens_out"],
+                "slm_s": s["slm_s"], "generation_s": s["generation_s"],
+            })
+    return {"runs": runs, "problems": problems, "failed_attempts": {k: v for k, v in failed.items() if v}}
+
+
+def _mean_range(vals: list, fmt: str = "{:.1f}") -> str:
+    vals = [v for v in vals if v is not None]
+    if not vals:
+        return "-"
+    return f"{fmt.format(st.mean(vals))} ({fmt.format(min(vals))}–{fmt.format(max(vals))})"
+
+
+def generation_markdown(g: dict) -> list[str]:
+    if not (g["runs"] or g["problems"] or g["failed_attempts"]):
+        return []
+    L = ["## 5. Code generation, per run", "",
+         "Model failures (missing or invalid files, failing tests) are included. Magic numbers are pylint's "
+         "numbers in comparisons only, and are not part of the pylint smell count.", "",
+         "| set | project | mode | repeat | tests passed | missing files | syntax errors | lines | pylint smells | "
+         "pylint/KLOC | magic numbers | LLM calls | LLM tokens | SLM calls | SLM tokens | SLM s | total s |", "|" + "---|" * 17]
+    agg = defaultdict(list)
+    for r in sorted(g["runs"], key=lambda r: (r["set"], r["project"], r["mode"], r["repeat"])):
+        agg[(r["set"], r["project"], r["mode"])].append(r)
+        L.append(f"| {r['set']} | {r['project']} | {r['mode']} | {r['repeat']} | {r['passed']}/{r['reference_tests']} | "
+                 f"{r['missing_files']} | {r['syntax_errors']} | {r['loc']} | {r['pylint_smells']} | "
+                 f"{'-' if r['pylint_per_kloc'] is None else r['pylint_per_kloc']} | {r['magic_numbers_compared']} | "
+                 f"{r['llm_calls']} | {r['llm_tokens']} | {r['slm_calls']} | {r['slm_tokens']} | "
+                 f"{r['slm_s']:.0f} | {r['generation_s']:.0f} |")
+    L += ["", "## 6. Code generation, mean (range) over repeats", "",
+          "| set | project | mode | runs | tests passed | lines | pylint smells | pylint/KLOC | LLM calls | LLM tokens | "
+          "SLM s | total s |", "|" + "---|" * 12]
+    for (set_, project, mode), rs in sorted(agg.items()):
+        col = lambda k, fmt="{:.1f}": _mean_range([r[k] for r in rs], fmt)
+        L.append(f"| {set_} | {project} | {mode} | {len(rs)} | {col('pass_rate', '{:.1%}')} | {col('loc', '{:.0f}')} | "
+                 f"{col('pylint_smells')} | {col('pylint_per_kloc')} | {col('llm_calls')} | {col('llm_tokens', '{:.0f}')} | "
+                 f"{col('slm_s', '{:.0f}')} | {col('generation_s', '{:.0f}')} |")
+    if g["problems"]:
+        L += ["", "**Not included** (unfinished or unscored):", ""]
+        L += [f"- `{p['set']}/{p['run']}`: {' '.join(p['problem'].split())[:200]}" for p in g["problems"]]
+    if g["failed_attempts"]:
+        L += ["", "Earlier attempts that stopped before finishing (kept in `_failed/`, not scored): "
+              + ", ".join(f"{k}: {v}" for k, v in sorted(g["failed_attempts"].items())) + "."]
+    return [*L, ""]
+
+
 def collect() -> dict:
     scans = [s for p in sorted(RESULTS.glob("*_7b*.json")) if (s := scan_stats(p))]
     repairs = [s for p in sorted((RESULTS / "repair").glob("*")) if p.is_dir() and not p.name.endswith("_v1")
                and (s := repair_stats(p))]
-    return {"scans": scans, "repairs": repairs}
+    return {"scans": scans, "repairs": repairs, "generation": generation_stats(RESULTS / "runs")}
 
 
 def to_markdown(d: dict) -> str:
@@ -207,6 +280,7 @@ def to_markdown(d: dict) -> str:
             L.append(f"| {cb} | {cond} | {len(rs)} | {_ms([r['pass_rate'] for r in rs])} | {_ms(safe, '{:.0%}')} | "
                      f"{rs[0]['findings_sent']} | {_ms([r['diff_lines_per_file'] for r in rs], '{:.0f}')} |")
         L.append("")
+    L += generation_markdown(d["generation"])
     return "\n".join(L)
 
 

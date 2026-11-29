@@ -113,7 +113,8 @@ class OpenAICompatClient:
                 request=resp.request, response=resp,
             )
         data = resp.json()
-        msg = data["choices"][0]["message"]
+        choice = (data.get("choices") or [{}])[0]
+        msg = choice.get("message") or {}  # an empty reply is the model's failure, not a crash
         usage = data.get("usage") or {}
         calls = []
         for tc in msg.get("tool_calls") or []:
@@ -151,6 +152,18 @@ class FakeChatModel:
             out = ChatResult(text=out)
         out.model = out.model or self.name
         return out
+
+
+def failure_kind(exc: Exception) -> str:
+    """Why a run stopped: "quota" or "infrastructure" (rerun it), or "pipeline" (fix it first).
+
+    What a model writes never raises, so a model failure is never one of these."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        if code == 429:
+            return "quota"
+        return "infrastructure" if code == 408 or code >= 500 else "pipeline"  # other 4xx: bad request or config
+    return "infrastructure" if isinstance(exc, httpx.TransportError) else "pipeline"
 
 
 def get_model(cfg: dict, role: str) -> ChatModel:
