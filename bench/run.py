@@ -393,6 +393,7 @@ class Runner:
                 findings = findings + dad.dad_findings(left, collect_files(src))
         res = repair(project, llm, src, findings, out, self.bcfg)
         res.update(info)
+        res["findings"] = [{k: f.get(k) for k in ("smell", "file", "target", "source")} for f in findings]
         return res
 
     def _do(self, project, writer, rep, cond, fn) -> bool:
@@ -443,9 +444,9 @@ def fake_writer(project):
         m = re.search(r"Implement `([^`]+)` now", last)
         if m:
             return "```python\n" + (project.root / m.group(1)).read_text() + "```"
-        m = re.search(r"```python\n(.*?)```", last, re.S)
-        if "Refactor `" in last and m:
-            return "```python\n" + m.group(1) + "```"
+        blocks = re.findall(r"```python\n(.*?)```", last, re.S)
+        if "Refactor `" in last and blocks:  # the file itself is the last block (related code comes first)
+            return "```python\n" + blocks[-1] + "```"
         return "[]"
     return respond
 
