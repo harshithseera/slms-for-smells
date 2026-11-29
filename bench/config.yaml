@@ -11,9 +11,11 @@ writers:
   nim:
     provider: openai
     base_url: https://integrate.api.nvidia.com/v1
-    model: TODO                           # e.g. deepseek-ai/deepseek-v4-flash, checked against /v1/models
+    model: nvidia/nemotron-3.5-lightning-30b-a3b   # chosen 2026-11-30: fast (~74 tok/s), not Qwen, leaves
+                                          # smells unprompted like flash-lite (MiniMax M3.1 Flash did not)
     api_key_env: NVIDIA_API_KEY
     min_interval_s: 1.6                   # ~40 requests/min free limit, with a margin
+    extra_body: {chat_template_kwargs: {enable_thinking: false}}   # same as thinking_budget=0 for Gemini
 
 writer_defaults:                          # identical for every writer
   temperature: 0.2

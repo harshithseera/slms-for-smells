@@ -110,24 +110,28 @@ def counts(instances: list[dict]) -> dict:
 
 
 def pyexamine(code_dir: Path, files: list[str]) -> dict | None:
-    exe = shutil.which("analyze_code_quality")
-    if not exe:
+    """PyExamine (code-quality-analyzer 0.2.3, CSV report) on the generated files only."""
+    exe = shutil.which("analyze_code_quality") or str(Path(sys.executable).with_name("analyze_code_quality"))
+    if not Path(exe).exists():
         return None
-    with_tmp = code_dir.parent / "pyexamine_src"
-    if with_tmp.exists():
-        shutil.rmtree(with_tmp)
-    for f in files:  # only the generated files
-        (with_tmp / f).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(code_dir / f, with_tmp / f)
-    p = subprocess.run([exe, str(with_tmp), "--format", "json"], capture_output=True, text=True, timeout=600)
-    shutil.rmtree(with_tmp)
-    rep = json.loads(p.stdout)
+    work = code_dir.parent / "pyexamine_src"
+    if work.exists():
+        shutil.rmtree(work)
+    for f in files:
+        (work / f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(code_dir / f, work / f)
+    report = work / "report.csv"
+    subprocess.run([exe, str(work), "--output", str(report)], capture_output=True, text=True, timeout=600, cwd=work)
+    rows = list(csv.DictReader(report.open())) if report.exists() else None
+    shutil.rmtree(work)
+    if rows is None:
+        return {"error": "no report"}
     by: dict = {}
-    for f in rep["findings"]:
-        k = f"pyx_{f['type']}_{f['name']}".replace(" ", "_")
+    for r in rows:
+        k = f"pyx_{r['Type']}_{r['Name']}".replace(" ", "_")
         by[k] = by.get(k, 0) + 1
-    return {"pyx_total": rep["summary"]["total"], **{f"pyx_{t}": rep["summary"].get(t, 0)
-            for t in ("Code", "Architectural", "Structural")}, "by_name": by, "errors": len(rep.get("errors", []))}
+    return {"pyx_total": len(rows), **{f"pyx_{t}": sum(r["Type"] == t for r in rows)
+            for t in ("Code", "Architectural", "Structural")}, "by_name": by}
 
 
 def sampled(key: str, frac: float) -> bool:
