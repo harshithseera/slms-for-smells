@@ -59,13 +59,14 @@ during generation                     |
 - [x] gymdesk detection, current skill files: precision 0.88, recall 0.93
 - [x] One-pass repair experiments on gymdesk, HTTPie and MkDocs
 - [x] Code for `baseline`, `in_loop` and `in_loop_static` generation
-- [x] Unit tests pass (163, using fake models)
+- [x] Unit tests pass (191, using fake models)
 - [x] Usable generation results (pilot and Part 1a)
 - [x] Part 1a tools
 - [x] Part 1a results: 4.0 smells per repeat, so **Part 2 was chosen**
 - [x] Shared tools for Part 2 (`fixing/`): prompt guard, LLM reviewer and cross-file fixes.
-      Not yet connected to a command or tried with real models
-- [ ] Part 2
+- [x] `smells features` and `smells iterate`, piloted with real models on gymdesk
+- [x] Part 2 starting code and labels: 630 lines, 42 of 42 tests passing, 14 smells
+- [ ] Part 2 repairs, final labels and analysis
 
 ---
 
@@ -290,6 +291,35 @@ for later work.
 - **Limits:** one project and one repeat give preliminary results. They can't show how much
   results vary or whether they apply to larger codebases.
 
+### Starting code for this run
+
+| Step | Lines | Hidden tests | Labelled smells | Borderline | Agreement between label sets |
+|---|---|---|---|---|---|
+| Part 1a repeat 3 | 382 | 20 of 20 | 3 | – | – |
+| After both features | 518 | 42 of 42 | 6 | 3 | 91% |
+| After adding smells (round 0) | 630 | 42 of 42 | **14** | 4 | 82% |
+
+- **Features:** Gemini passed all the tests on its first try for both features (2 calls,
+  13,956 input and 4,920 output tokens). Each step was labelled separately, and some
+  existing code was judged differently. So the rise from 3 to 6 smells doesn't show that
+  the features caused 3 new ones.
+- **Adding smells:** there were 6 smells after the features (9 counting borderline cases), so
+  the rule applied. `add_smells_task.md` has the task and `added.csv` lists what was added:
+  12 smells and 5 clean lookalikes. No lookalike was labelled a smell.
+- **Target missed:** the target was 10-15 added smells. Of the 14 labelled smells, 6 were
+  clearly added, 6 were existing or came from the features, and 2 have an unclear origin.
+  We kept this version because of the time limit, and decided this before any repair run.
+- **Types:** the 14 smells cover seven of the eight types. The only data clump is borderline.
+- **Not fully independent:** adding the smells and settling the label differences weren't
+  fully independent steps, although they were done in separate sessions. This is a
+  limitation. The 9 smells in both original label sets don't depend on the settling step.
+- **Frozen files:** code `560cced763ec0172`; `start_labels.csv` `c5705a095c192336`. Labels are kept
+  outside `start/`, and no repair method reads them.
+- **gymdesk pilot (pipeline check only):** all three methods finished, and no judge prompts
+  were cut off. An earlier attempt failed because of a relative Python path, which was fixed
+  before the freeze. gymdesk was used for tuning, so the pilot doesn't compare the methods.
+- **Cross-file data clumps:** the fixer can't handle these, so they're logged as skipped.
+
 ## Phase 5: create the starting sets
 
 - [x] For each main project, choose the first Part 1a run that passes every hidden test.
@@ -373,8 +403,8 @@ the effect of SLM filtering from that of the rules and gates.
 - [ ] Add resume support and repair summaries
 - [ ] With fake models, test stopping, resume, SLM result reuse, rollback, cost totals
       and prompt contents
-- [ ] Pilot all three methods on gymdesk, record the costs and fix pipeline problems
-- [ ] Freeze and tag the Part 2 code, config, prompts and skills. Don't tune them on the
+- [x] Pilot all three methods on gymdesk, record the costs and fix pipeline problems
+- [x] Freeze and tag the Part 2 code, config, prompts and skills. Don't tune them on the
       starting sets
 
 ## Phase 7: run Part 2

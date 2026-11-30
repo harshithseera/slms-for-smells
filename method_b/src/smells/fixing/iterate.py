@@ -243,6 +243,7 @@ def iterate(cfg: dict, files: dict[str, str], method: str, out: Path, tests: lis
     out = Path(out)
     if out.exists():
         raise ValueError(f"{out} already exists")
+    python = str(Path(python).absolute())  # import checks run in a temporary folder; keep venv symlinks
     out.mkdir(parents=True)
     check = check or (lambda fs: import_errors(fs, python))
     fixer = Meter(llm)

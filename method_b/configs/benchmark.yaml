@@ -1,6 +1,7 @@
 # FROZEN benchmark configuration. Reported numbers come only from this file.
-# Status: FROZEN for Part 1a, tag method-b-v1. Any change needs a new tag, and everything it
-# affects must be rerun.
+# Status: FROZEN for Part 1a (tag method-b-v1) and Part 2 repair (tag method-b-part2-v1). The
+# settings are the same for both. Any change needs a new tag, and everything it affects must
+# be rerun.
 # Record the API run date of every run in the run log (done automatically).
 
 frozen: true
@@ -8,8 +9,14 @@ frozen: true
 # Versions at the freeze. The hashes are the ones saved in each run set's set.json:
 # core = gates, rules, judge prompts and skill files; generation = generation prompts and code.
 versions:
-  core: 1017b87a569e750a
-  generation: 77df68e25c860d10
+  core: 1017b87a569e750a          # Part 1a
+  generation: 77df68e25c860d10    # Part 1a
+  part2:                          # also saved in each repair run's summary.json
+    core: 666ca754373dda55        # only codegen.py changed (Gemini thought signatures)
+    fixing: b4a87abe6708d8cc
+    eval: aaa257dceaa29caa
+    start_code: 560cced763ec0172
+    start_labels: c5705a095c192336  # first 16 characters of the file's SHA-256
   skills:
     duplicated_logic: 2
     long_method: 2

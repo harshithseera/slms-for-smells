@@ -245,6 +245,18 @@ def test_all_methods_have_the_same_setup_and_only_slm_uses_the_slm(tmp_path, tes
     assert [m for m, r in res.items() if r["slm"]] == ["slm"]
 
 
+def test_a_relative_python_path_works_in_the_import_check(tmp_path, tests, monkeypatch):
+    (tmp_path / "py").symlink_to(sys.executable)
+    monkeypatch.chdir(tmp_path)
+
+    def llm(messages, *a):
+        hits = [finding("flag_argument", "pkg/one.py::total")] if "Review `pkg/one.py`" in messages[0]["content"] else []
+        return json.dumps({"findings": hits}) if is_review(messages) else echo(messages)
+
+    res = I.iterate(CFG, dict(PKG), "llm_only", tmp_path / "run", [tests], "py", FakeChatModel(llm))
+    assert res["outcome"] == "complete" and res["rounds"][0]["edits"][0]["status"] == "fixed"
+
+
 def test_a_stopped_run_keeps_its_costs_but_is_not_complete(tmp_path, tests):
     def quota(messages, *a):
         if "Review `pkg/two.py`" in messages[0]["content"]:
