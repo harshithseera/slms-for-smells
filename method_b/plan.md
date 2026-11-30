@@ -59,11 +59,13 @@ during generation                     |
 - [x] gymdesk detection, current skill files: precision 0.88, recall 0.93
 - [x] One-pass repair experiments on gymdesk, HTTPie and MkDocs
 - [x] Code for `baseline`, `in_loop` and `in_loop_static` generation
-- [x] Unit tests pass (138, using fake models)
-- [ ] Usable generation results (the saved run folders contain no files)
+- [x] Unit tests pass (163, using fake models)
+- [x] Usable generation results (pilot and Part 1a)
 - [x] Part 1a tools
-- [ ] Part 1a results
-- [ ] Part 1b or Part 2, as chosen by the decision rule
+- [x] Part 1a results: 4.0 smells per repeat, so **Part 2 was chosen**
+- [x] Shared tools for Part 2 (`fixing/`): prompt guard, LLM reviewer and cross-file fixes.
+      Not yet connected to a command or tried with real models
+- [ ] Part 2
 
 ---
 
@@ -158,29 +160,29 @@ If a later bug affects results, fix it, tag a new version and rerun everything a
 
 ## Phase 3: Part 1a, measure smells in baseline code
 
-- [ ] Run the baseline three times on each main project (6 runs, about 39 Gemini calls
+- [x] Run the baseline three times on each main project (6 runs, about 39 Gemini calls
       before retries):
   ```bash
   smells run --mode baseline --project shop_orders event_scheduler --repeats 3 \
     --set part1a --config configs/benchmark.yaml
   ```
-- [ ] Check that every run has its hidden-test and quality results
-- [ ] Create the label packet, with 2 of the 6 runs also given to a second person:
+- [x] Check that every run has its hidden-test and quality results
+- [x] Create the label packet, with a second set covering all 6 runs:
   ```bash
-  smells label make results/runs/part1a --out results/labels/part1a --second 2 \
+  smells label make results/runs/part1a --out results/labels/part1a_final --second 6 \
     --config configs/benchmark.yaml
   ```
-- [ ] Label all the code. Keep the key and run results hidden until labelling is done
-- [ ] Measure agreement before fixing any differences, then count the smells:
+- [x] Label all the code. Keep the key and run results hidden until labelling is done
+- [x] Measure agreement before fixing any differences, then count the smells:
   ```bash
-  smells label agree results/labels/part1a results/labels/part1a_second
-  smells label score results/labels/part1a
+  smells label agree results/labels/part1a_final results/labels/part1a_final_second
+  smells label score results/labels/part1a_final
   ```
-- [ ] Report smells by type, project and repeat, alongside code size and test results
-- [ ] Investigate missing files, import failures and low test pass rates before applying
+- [x] Report smells by type, project and repeat, alongside code size and test results
+- [x] Investigate missing files, import failures and low test pass rates before applying
       the rule: incomplete code can look clean. Keep model failures. If the cause is a
       pipeline bug, fix it and rerun all six runs
-- [ ] Apply the rule with `smells label score results/labels/part1a --decide`. Record the
+- [x] Apply the rule with `smells label score results/labels/part1a_final --decide`. Record the
       decision before running any feedback mode on the main projects. A provisional
       decision means that some code must be investigated first
 
@@ -267,7 +269,7 @@ starting code, but they aren't part of the repair input.
 
 ## Phase 5: create the starting sets
 
-- [ ] For each main project, choose the first Part 1a run that passes every hidden test.
+- [x] For each main project, choose the first Part 1a run that passes every hidden test.
       Don't choose based on its smells
 - [ ] If none pass, generate up to three more versions and use the first that passes
       every hidden test. Record every attempt. If none pass, choose a replacement
@@ -481,11 +483,25 @@ Enter each repeat as `confirmed smells / tests passed`.
 
 | Project | Repeat 1 | Repeat 2 | Repeat 3 | Mean confirmed smells |
 |---|---|---|---|---|
-| `shop_orders` | | | | |
-| `event_scheduler` | | | | |
-| **Combined** | | | | |
+| `shop_orders` | 2 / 18 of 20 | 1 / 18 of 20 | 3 / 20 of 20 | 2.0 |
+| `event_scheduler` | 2 / 22 of 22 | 2 / 22 of 22 | 2 / 22 of 22 | 2.0 |
+| **Combined** | 4 / 40 of 42 | 3 / 40 of 42 | 5 / 42 of 42 | 4.0 |
 
-**Decision:** [ ] Part 1b (enough smells) / [ ] Part 2 (too few smells)
+**Decision:** [ ] Part 1b (enough smells) / [x] Part 2 (too few smells)
+
+- **Smells by type (12):** 6 long methods, 3 primitive obsession (repeated money rounding,
+  where the design requires `float`), 2 magic numbers and 1 duplicated logic. There were
+  also 7 borderline cases, which aren't counted. Including them would give 19 (6.3 per
+  repeat), still below 10.
+- **Agreement:** 63% between the two original label sets (16 and 19 smells, 11 in both). A
+  third check settled the differences using rules saved beforehand.
+- **Test failures:** `shop_orders` repeats 1 and 2 failed `test_place_order` and
+  `test_cancel`. Gemini left `cancel` unfinished and `get_receipt` out, after 907 output
+  tokens (limit 16,384). We found no pipeline error, so these count as model failures and
+  the runs are kept. The score command calls the decision provisional because of them. We
+  then confirmed it: a *yes* would need 18 more smells, including 3 in each project.
+- **Part 2 source runs:** `shop_orders` repeat 3 and `event_scheduler` repeat 1. They are
+  the first runs that pass every hidden test.
 
 ### Part 1b: feedback during generation (if chosen)
 Use mean (range) across repeats. For confirmed smells, use labelled repeats only and state
