@@ -102,20 +102,37 @@ class Limiter:
             self.last = time.monotonic()
 
 
+def close_fence(r: ChatResult) -> ChatResult:
+    """Close a code block the writer left open (Nemotron did in ~1 of 4 replies); same for every writer."""
+    if (r.text or "").count("```") % 2 == 1:
+        r.text = r.text.rstrip() + "\n```"
+    return r
+
+
+def transient(e: Exception) -> bool:
+    """Network errors (no HTTP status, e.g. a failed OAuth token refresh) and 429/5xx are retried."""
+    code = getattr(e, "code", None) or getattr(getattr(e, "response", None), "status_code", None)
+    return code is None or code in (429, 500, 502, 503, 504)
+
+
 class OpenAIWriter(OpenAICompatClient):
     def __init__(self, cfg: dict, limiter: Limiter):
         super().__init__(cfg)
         self.limiter = limiter
 
     def chat(self, messages, tools=None, json_mode=False):
-        self.limiter.wait()
-        return super().chat(messages, tools, json_mode)
+        for attempt in range(4):  # Method B's client already retries 429/5xx; this adds connection errors
+            self.limiter.wait()
+            try:
+                return close_fence(super().chat(messages, tools, json_mode))
+            except Exception as e:
+                if attempt == 3 or not transient(e):
+                    raise
+                time.sleep(10 * (attempt + 1))
 
 
 class GenAIWriter:
     """google-genai behind Method B's ChatModel interface. Vertex or API key comes from the environment."""
-
-    RETRY = {429, 500, 502, 503, 504}
 
     def __init__(self, cfg: dict, limiter: Limiter):
         from google import genai
@@ -139,13 +156,13 @@ class GenAIWriter:
                 r = self.client.models.generate_content(model=self.name, contents=contents, config=conf)
                 break
             except Exception as e:
-                if attempt == retries or getattr(e, "code", None) not in self.RETRY:
+                if attempt == retries or not transient(e):
                     raise
                 time.sleep(min(2 ** attempt * 2, 120))
         u = r.usage_metadata
-        return ChatResult(text=r.text or "", tokens_in=u.prompt_token_count or 0,
+        return close_fence(ChatResult(text=r.text or "", tokens_in=u.prompt_token_count or 0,
                           tokens_out=u.candidates_token_count or 0, latency_s=time.perf_counter() - t0,
-                          model=getattr(r, "model_version", None) or self.name)
+                          model=getattr(r, "model_version", None) or self.name))
 
 
 def is_quota(e: Exception) -> bool:
