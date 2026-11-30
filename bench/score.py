@@ -18,17 +18,43 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import run as R
 import dad
 
-JUDGE_MODEL = "claude-sonnet-5-5"
+JUDGE_MODEL = "gemini-4-hydrogen"
+_NIM_LOCK = threading.Lock()
+_NIM_LIMITER = R.Limiter(5.0)  # ~12 RPM to stay safely under MiniMax upstream 429s
+_VERTEX_LIMITER = R.Limiter(0.2)
+_NIM_CLIENT = None
+_VERTEX_CLIENT = None
+
+
+def _nim_client():
+    global _NIM_CLIENT
+    if _NIM_CLIENT is None:
+        from openai import OpenAI
+        key = os.environ.get("NVIDIA_API_KEY") or os.environ.get("NVIDIA_NIM_KEY")
+        if not key:
+            raise RuntimeError("Missing NVIDIA_API_KEY / NVIDIA_NIM_KEY in environment")
+        _NIM_CLIENT = OpenAI(base_url="https://integrate.api.nvidia.com/v1", api_key=key, timeout=180, max_retries=0)
+    return _NIM_CLIENT
+
+
+def _vertex_client():
+    global _VERTEX_CLIENT
+    if _VERTEX_CLIENT is None:
+        from google import genai
+        _VERTEX_CLIENT = genai.Client()
+    return _VERTEX_CLIENT
 
 SMELLS = {  # one rubric for both methods: Method A's 6 design + the union of both methods' code smells
     "god_class": "A class that centralises too much: many responsibilities, many methods, and depends on many other classes.",
@@ -94,28 +120,59 @@ def parse_instances(text: str):
     return dad.smell_rules.extract_obj(text)
 
 
-def claude(prompt: str, timeout: int = 900, tries: int = 2) -> dict:
-    """One Sonnet judgement through the logged-in Claude Code CLI (one retry on an unusable reply)."""
+def judge_call(prompt: str, provider: str = "vertex", model: str = JUDGE_MODEL, tries: int = 5) -> dict:
+    """One judgement through Vertex AI (Gemini) or NVIDIA NIM."""
     for attempt in range(tries):
         try:
-            return _claude_once(prompt, timeout)
-        except ValueError:
+            if provider == "vertex":
+                return _vertex_judge_once(prompt, model)
+            return _nim_judge_once(prompt, model)
+        except Exception as e:
             if attempt == tries - 1:
                 raise
+            import time
+            is_429 = "429" in str(e) or "RateLimit" in type(e).__name__ or "RESOURCE_EXHAUSTED" in str(e)
+            time.sleep((20 * (attempt + 1)) if is_429 else (5 * (attempt + 1)))
 
 
-def _claude_once(prompt: str, timeout: int) -> dict:
-    p = subprocess.run(["claude", "-p", "--model", JUDGE_MODEL, "--output-format", "json"], input=prompt,
-                       capture_output=True, text=True, timeout=timeout)
-    if p.returncode != 0:
-        raise RuntimeError(f"claude CLI failed ({p.returncode}): {p.stderr[-500:]}")
-    wrapper = json.loads(p.stdout)
-    obj = parse_instances(wrapper.get("result", ""))
+def _vertex_judge_once(prompt: str, model: str) -> dict:
+    from google.genai import types
+    with _NIM_LOCK:
+        _VERTEX_LIMITER.wait()
+    r = _vertex_client().models.generate_content(
+        model=model,
+        contents=prompt,
+        config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=8192),
+    )
+    txt = r.text or ""
+    obj = parse_instances(txt)
     if not isinstance(obj, dict) or not isinstance(obj.get("instances"), list):
-        raise ValueError(f"judge reply is not the expected JSON: {wrapper.get('result', '')[:300]}")
+        raise ValueError(f"judge reply is not the expected JSON: {txt[:300]}")
     obj["instances"] = [i for i in obj["instances"] if isinstance(i, dict) and i.get("smell") in SMELLS]
-    obj["cost_usd"] = wrapper.get("total_cost_usd")
-    obj["model"] = JUDGE_MODEL
+    u = getattr(r, "usage_metadata", None)
+    obj["tokens_in"] = getattr(u, "prompt_token_count", None) if u else None
+    obj["tokens_out"] = getattr(u, "candidates_token_count", None) if u else None
+    obj["model"] = model
+    return obj
+
+
+def _nim_judge_once(prompt: str, model: str = JUDGE_MODEL) -> dict:
+    with _NIM_LOCK:
+        _NIM_LIMITER.wait()
+    r = _nim_client().chat.completions.create(
+        model=model,
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.0,
+        max_tokens=4096,
+        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+    )
+    txt = r.choices[0].message.content or ""
+    obj = parse_instances(txt)
+    if not isinstance(obj, dict) or not isinstance(obj.get("instances"), list):
+        raise ValueError(f"judge reply is not the expected JSON: {txt[:300]}")
+    obj["instances"] = [i for i in obj["instances"] if isinstance(i, dict) and i.get("smell") in SMELLS]
+    obj["cost_usd"] = 0.0
+    obj["model"] = model
     return obj
 
 
@@ -163,34 +220,38 @@ def score_condition(cond_dir: Path, project, bcfg: dict, args) -> None:
     code_dir = cond_dir / "code"
     files = {f: (code_dir / f).read_text() for f in project.source_files() if (code_dir / f).exists()}
     joined = "\n\n".join(files.values())
-    if "tests" not in sc:
-        t = R.tests_runner.evaluate_tests(project, code_dir, bcfg)
-        sc["tests"] = {k: t.get(k) for k in ("tests", "passed", "failures", "errors", "reference_tests", "pass_rate")}
-    if "rules_a" not in sc:
-        m, _ = dad._load_notebook()["ast_and_coverage_metrics"](joined, dad.smell_rules.parse(dad.diagram_of(project.uml_class)))
-        sc["rules_a"] = m
-        sc["loc"] = sum(len([l for l in c.splitlines() if l.strip()]) for c in files.values())
-    if "rules_b" not in sc:
-        res = R.scan(bcfg, code_dir, use_slm=False, include=list(files))
-        ids = bcfg["in_loop"]["judges"] + bcfg["in_loop"]["static_only_smells"]
-        sc["rules_b"] = {s: res["by_smell"].get(s, {}).get("candidates", 0) for s in ids}
-    if sc.get("pyexamine") is None:
-        sc["pyexamine"] = pyexamine(code_dir, list(files))
+    if not args.judge_only:
+        if "tests" not in sc:
+            t = R.tests_runner.evaluate_tests(project, code_dir, bcfg)
+            sc["tests"] = {k: t.get(k) for k in ("tests", "passed", "failures", "errors", "reference_tests", "pass_rate")}
+        if "rules_a" not in sc:
+            m, _ = dad._load_notebook()["ast_and_coverage_metrics"](joined, dad.smell_rules.parse(dad.diagram_of(project.uml_class)))
+            sc["rules_a"] = m
+            sc["loc"] = sum(len([l for l in c.splitlines() if l.strip()]) for c in files.values())
+        if "rules_b" not in sc:
+            res = R.scan(bcfg, code_dir, use_slm=False, include=list(files))
+            ids = bcfg["in_loop"]["judges"] + bcfg["in_loop"]["static_only_smells"]
+            sc["rules_b"] = {s: res["by_smell"].get(s, {}).get("candidates", 0) for s in ids}
+        if sc.get("pyexamine") is None:
+            sc["pyexamine"] = pyexamine(code_dir, list(files))
     if not args.no_judge:
         prompt = JUDGE_PROMPT.format(defs="\n".join(f"- {k}: {v}" for k, v in SMELLS.items()),
                                      files="\n\n".join(f"### {f}\n```python\n{c}\n```" for f, c in files.items()))
-        if "judge" not in sc:
-            sc["judge"] = claude(prompt)
-        if "judge_repeat" not in sc and sampled(str(cond_dir), args.rejudge_frac):
-            sc["judge_repeat"] = claude(prompt)
+        jkey = args.judge_key
+        rkey = f"{jkey}_repeat"
+        if jkey not in sc:
+            sc[jkey] = judge_call(prompt, provider=args.judge_provider, model=args.judge_model)
+        if rkey not in sc and sampled(str(cond_dir), args.rejudge_frac):
+            sc[rkey] = judge_call(prompt, provider=args.judge_provider, model=args.judge_model)
     R.write_json(out, sc)
 
 
-def judge_diagram(project, runs: Path) -> None:
-    out = runs / "judge_diagrams" / f"{project.name}.json"
+def judge_diagram(project, runs: Path, provider: str = "vertex", model: str = JUDGE_MODEL, suffix: str = "") -> None:
+    out = runs / "judge_diagrams" / f"{project.name}{suffix}.json"
     if not out.exists():
         defs = "\n".join(f"- {k}: {SMELLS[k]}" for k in DIAGRAM_SMELLS)
-        R.write_json(out, claude(DIAGRAM_PROMPT.format(defs=defs, diagram=dad.diagram_of(project.uml_class))))
+        R.write_json(out, judge_call(DIAGRAM_PROMPT.format(defs=defs, diagram=dad.diagram_of(project.uml_class)),
+                                     provider=provider, model=model))
 
 
 def flatten(runs: Path) -> int:
@@ -226,6 +287,11 @@ def main() -> None:
     ap.add_argument("--runs-dir", default="runs")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--no-judge", action="store_true")
+    ap.add_argument("--judge-only", action="store_true")
+    ap.add_argument("--judge-provider", choices=["vertex", "nim"], default="vertex")
+    ap.add_argument("--judge-model", default=JUDGE_MODEL)
+    ap.add_argument("--judge-key", default="judge_hydrogen")
+    ap.add_argument("--claude-first", action="store_true")
     ap.add_argument("--rejudge-frac", type=float, default=0.1)
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
@@ -236,10 +302,19 @@ def main() -> None:
     projects = {n: R.load_project(R.BENCH / dirs[n], n) for n in {rj.parent.parent.parent.name for rj in found}}
     bcfg = R.load_config(None)
     todo = [(rj.parent, projects[rj.parent.parent.parent.name]) for rj in found]
+    if args.claude_first:
+        def _is_claude(d: Path) -> int:
+            sj = d / "score.json"
+            if not sj.exists():
+                return 1
+            m = (json.loads(sj.read_text()).get("judge") or {}).get("model", "")
+            return 0 if "claude" in m.lower() else 1
+        todo.sort(key=lambda item: _is_claude(item[0]))
     if not args.no_judge:
         names = {p.name for _, p in todo}
+        suffix = f".{args.judge_key}" if args.judge_key != "judge" else ""
         with ThreadPoolExecutor(args.jobs) as ex:
-            list(ex.map(lambda n: judge_diagram(projects[n], runs), sorted(names)))
+            list(ex.map(lambda n: judge_diagram(projects[n], runs, args.judge_provider, args.judge_model, suffix), sorted(names)))
 
     def one(item):
         d, p = item
@@ -250,7 +325,8 @@ def main() -> None:
 
     with ThreadPoolExecutor(args.jobs) as ex:
         list(ex.map(one, todo))
-    R.log(f"scored; {flatten(runs)} rows in {runs / 'scores.csv'}")
+    if not args.judge_only:
+        R.log(f"scored; {flatten(runs)} rows in {runs / 'scores.csv'}")
 
 
 if __name__ == "__main__":
