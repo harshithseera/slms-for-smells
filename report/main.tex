@@ -25,7 +25,7 @@
 
 \begin{abstract}
 Autonomous coding pipelines turn design documents into working code with a large language
-model (LLM). The code they produce passes tests but inherits the flaws of its design and adds
+model (LLM). The code they produce may inherit flaws from its design and add
 smells of its own. We study whether \emph{small} language models (SLMs), cheap enough to run
 locally beside the generator, can act as quality sensors for such a pipeline, and \emph{at which
 point} they should intervene. We design two intervention points. \textbf{Method~A} acts before
@@ -38,12 +38,12 @@ To compare the two fairly, we built a shared benchmark: 10 multi-file Python pro
 unit tests (five with design smells planted in the specification), two generator families, ten
 conditions that ablate \emph{who} detects (SLM, the generator itself, or rules alone) and
 \emph{when} (before or after generation), and 600 runs scored by hidden tests and independent
-static analysers. The design lets us attribute effects to the SLM rather than to the extra
-prompt. In this setting, advice before generation has no measurable effect on the code; repair
-after generation makes local improvements (constants, method length, complexity); no condition
-removes structural design smells. Method~A's advisory detects most planted smells, but the writer
-rarely acts on it. Method~B's SLM filters out more than half of the candidate findings, at a fraction
-of the cost of LLM self-review.
+static analysers. The controls help separate the SLM's effect from that of the extra
+prompt. In this setting, advice before generation has no clear benefit; repair
+after generation makes local improvements (constants, method length, complexity); no condition clearly
+reduces god classes or cycles. Method~A's advisory detects most planted smells, but the writer
+rarely acts on it. Method~B's SLM filters out more than half of the candidate findings, using far fewer writer tokens than
+LLM self-review. In a separate study, however, repaired code still broke tests.
 \end{abstract}
 
 \keywords{code smells, small language models, LLM code generation, design advisory, automated repair, autonomous software engineering}
@@ -124,7 +124,7 @@ and (4)~results from 600 runs, which we report briefly.
 \section{Background and Related Work}
 
 \paragraph{Design and code smells.}
-A smell is a pattern that does not break behaviour but makes a system harder to understand or
+A smell is a pattern that does not necessarily break behaviour but makes a system harder to understand or
 change \cite{fowler1999refactoring}. \emph{Design smells} live in the structure: god classes,
 cyclic dependencies, hub-like modules, deep or wide hierarchies, data classes
 \cite{suryanarayana2014design}. Most of them are visible in a class diagram. \emph{Code smells}
@@ -138,7 +138,7 @@ thresholds. They are cheap and reproducible but imprecise for smells that need j
 work uses LLMs to detect smells in finished code \cite{souza2026llmsmells}, offline and with
 large models. Sensez \cite{sensez} gives coding agents real-time rule-based feedback.
 B\"ockeler \cite{boeckeler2026sensors} notes that such rules work within a file but cannot see
-duplicated logic across files. As far as we know, no prior work checks the \emph{design
+duplicated logic across files. We are not aware of prior work that checks the \emph{design
 documents} for smells and passes the result to the generator before code is written.
 
 \paragraph{Small models and evaluation.}
@@ -152,24 +152,21 @@ secondary signal (Section~\ref{sec:judge}).
 \section{Design Principles}
 \label{sec:principles}
 
-Five decisions are shared by both methods and the benchmark.
+These decisions guide the methods and the benchmark.
 
 \begin{enumerate}
   \item \textbf{The large model always writes the code; the SLM only critiques.} SLMs never edit
-  code. This keeps functional capability constant across conditions and isolates the
-  effect of the critique.
-  \item \textbf{Smells are contracts, not prompts.} Each smell is defined once in a \emph{skill
-  file}: definition, triggers, confirm and reject rules, a standard fix, and the JSON output
-  format. The same skill text feeds the SLM, the generator's review prompt in the LLM-only
-  ablation, and the advisory table. Changing a definition therefore changes every condition at
-  once.
-  \item \textbf{Strict, validated output.} Every SLM reply is JSON. We parse it, retry once if it
-  is invalid, and drop any finding that names a smell or class not in the input. A hallucinated
-  location never reaches the generator.
+  code. This helps separate the effect of the
+  critique from that of the writer.
+  \item \textbf{Smells are contracts, not prompts.} Each method has its own \emph{skill files},
+  because they see different evidence. Method~B's SLM and \cond{llm\_review} use the same smell
+  definitions. Method~A's files provide the DAD's explanations and fixes.
+  \item \textbf{Strict, validated output.} SLM replies are JSON, with one retry if invalid.
+  Method~A drops unknown smells and classes. In Method~B, the gate sets each candidate's location.
   \item \textbf{Hidden ground truth.} Unit tests, reference code and labels are never shown to a
   model. Repair is checked only by parsing and importing the code. Tests are run only when the code is scored.
-  \item \textbf{Cheap first, judgement second.} Deterministic analysis runs first and is
-  deliberately loose. Model judgement is spent only on what it nominates.
+  \item \textbf{Cheap first, judgement second.} In Method~B, loose static checks run
+  first, and the SLM judges only the candidates they find.
 \end{enumerate}
 
 %% =====================================================================
@@ -208,7 +205,8 @@ Figure~\ref{fig:overview} shows the two intervention points in one generation pi
 \end{tikzpicture}
 \caption{The two intervention points. Method~A (orange, left) critiques the design before any
 code exists. Method~B (orange, right) critiques the code after generation. Blue boxes are calls
-to the large writer, grey boxes are deterministic. The dashed edge is the integrated
+to the large writer, grey boxes are deterministic. Agents can use Method~A through MCP; the
+benchmark calls its detectors directly. The dashed edge is the integrated
 combination \cond{ABi}.}
 \label{fig:overview}
 \end{figure*}
@@ -217,8 +215,8 @@ combination \cond{ABi}.}
 
 Table~\ref{tab:smells} lists the 14 smells used in this work. Method~A targets the six design
 smells and four code smells that can be \emph{predicted} from a diagram (for example, a
-parameter called \texttt{email} predicts primitive obsession). Method~B targets the eight code
-smells that need the implementation. The union is also the benchmark's rubric.
+raw-string \texttt{email} attribute predicts primitive obsession, and a method's name predicts a
+long method). Method~B checks eight code smells in the code. The union is also the benchmark's rubric.
 
 \begin{table}[t]
 \caption{Smells, the level at which each is visible, and how each method decides them. R = static
@@ -299,25 +297,27 @@ normalised-AST fingerprint for duplicate detection across files. Two smells are 
 alone: long method ($>$50 lines or complexity $>$10) and long parameter list ($>$5 parameters).
 The other six have deliberately loose \emph{gates}: numeric literals other than 0, $\pm$1 and 2;
 primitive parameters with domain names (\texttt{email}, \texttt{currency}, \dots); the same three
-or more parameter names in two or more signatures; attribute chains of three or more hops;
+or more parameter names in two or more signatures; attribute chains of two or more
+hops (excluding \texttt{self} and module names);
 booleans tested in an \texttt{if}; and AST similarity $\geq$0.8 over $\geq$4 lines.
 
 \paragraph{Judges.} Each gated candidate is judged separately by \texttt{qwen2.5-coder:7b}
 \cite{hui2024qwen25coder} (4-bit, Ollama, temperature 0). The judge sees the candidate's code,
-the gate's reason, and that smell's skill file. The key design element is an explicit \emph{reject
+static facts and that smell's skill file. It sees the gate's reason only for duplicated logic. The key design element is an explicit \emph{reject
 checklist}: concrete conditions under which the smell is absent (for example, a unit conversion
 such as \texttt{//\,60} is not a magic number; a \texttt{pathlib} chain is not a message
 chain). If any reject rule matches, the finding is vetoed. On the labelled mock codebase (15 injected
-smells, 13 traps), adding the judge raised precision from 0.54 to 0.71, and adding the reject
-checklist raised it to 0.93 at recall 0.93. A 1.5B judge was near chance and invented evidence,
-so we chose 7B.
+smells, 13 traps), adding the judge raised precision from 0.54 to 0.71, and three changes
+made together (the checklist, hiding most gate reasons and a tighter message-chain gate) raised
+it to 0.93 at recall 0.93. After later skill-file changes, precision was 0.88. We chose 7B after
+early tests of a 1.5B model on a different set of smells.
 
 \paragraph{Repair.} Confirmed findings, each with evidence and a suggested fix, are grouped by
-file. The generator rewrites each file once and must keep its public interface. Every edited
-file must parse, and every module must still import. If one does not, the generator gets one
-retry with the error, and after that the file is reverted. Tests are never run inside the loop.
-The same repair routine serves every repair condition, so only the \emph{findings} differ
-between them.
+file. The generator gets one main request per file and is asked to keep its public interface.
+Each edited file must parse and import, with one retry for each type of problem. A file that
+still does not import is reverted. Importing a file does not show that all its calls are valid. Tests are never run inside the loop.
+All repair conditions use the same repair routine. \cond{B}, \cond{llm\_review} and
+\cond{rules\_repair} also start from the same code, so only their \emph{findings} differ.
 
 \paragraph{Variants outside the benchmark.} At the version used by the benchmark, Method~B also
 had an \emph{in-loop} mode: it runs the same scan after each file is generated and feeds the
@@ -330,8 +330,7 @@ Section~\ref{sec:bext} summarises their standalone evaluation.
 
 The two methods act at different times, so they can be stacked. \cond{AB} runs Method~B on the
 code produced with Method~A's DAD. \cond{ABi} integrates them: after generation it checks which
-DAD rows are still present in the code (with the same diagram rules applied to the extracted
-class structure), turns those into findings, and merges them with Method~B's confirmed findings
+DAD rows are still present in the code (using Method~A's persistence check), turns those into findings, and merges them with Method~B's confirmed findings
 into a single repair round. In this way the design-time advice gets a second chance to be applied.
 
 %% =====================================================================
@@ -370,8 +369,7 @@ into a single repair round. In this way the design-time advice gets a second cha
   \draw[arr] (all.east |- sc.west) -- (sc.west);
 \end{tikzpicture}
 \caption{Benchmark design: 10 projects $\times$ 2 writers $\times$ 10 conditions $\times$ 3 repeats
-$=$ 600 runs. Generation conditions differ only in the guidance added to the prompt. Repair
-conditions (arrows) start from the \cond{baseline} or \cond{A} code of the same repeat, so they
+$=$ 600 runs. Generation conditions differ only in the guidance added to the prompt. Arrows show which code each repair condition starts from. Those starting from the same code
 differ only in the findings sent. Fill shows who detects the smells: nobody (white), the large
 writer (blue), an SLM (orange), or rules alone (grey).}
 \label{fig:bench}
@@ -379,11 +377,11 @@ writer (blue), an SLM (orange), or rules alone (grey).}
 
 The two methods were first built and evaluated separately, with different inputs, writers,
 smell lists and metrics, so they could not be compared. We therefore built a shared harness
-(\texttt{bench/}) that runs both methods unchanged, by importing their functions, on identical
-inputs.
+(\texttt{bench/}) that imports both methods' functions and runs them on identical inputs.
 
 \paragraph{Versions.} The benchmark freezes each method at the commit it was run against:
-Method~A at \texttt{d6360cd} and Method~B at \texttt{aaf0281} (tag \texttt{bench-600-frozen}).
+Method~A at \texttt{d6360cd} plus a parsing fix (\texttt{f1caf8a}), and Method~B at
+\texttt{aaf0281} (tag \texttt{bench-600-frozen}).
 All benchmark numbers in this report refer to those versions. Method~B kept evolving afterwards,
 with a cross-file fixer, multi-round iterative repair and a prompt guard. A full rerun (600
 generations plus scoring) takes most of a day, so there was no time to repeat it. Those
@@ -402,10 +400,10 @@ alternately so that a partial run still covers both:
 
 \begin{itemize}
   \item \textbf{\cond{clean\_spec}} (5): realistic specifications whose implementation tempts
-  code smells (Method~B's target). Two come from Method~B's development set and three are
+  code smells (Method~B's target). Two come from Method~B's study and three are
   multi-file DevBench tasks \cite{li2024devbench}.
-  \item \textbf{\cond{spec\_smells}} (5): new projects authored for this benchmark, with 2--5 design
-  smells \emph{planted in the diagram} (Method~A's target).
+  \item \textbf{\cond{spec\_smells}} (5): new projects authored for this benchmark, with 3--5 design
+  or code smells \emph{planted in the diagram} (Method~A's target).
 \end{itemize}
 
 The planted projects follow written authoring rules. Hidden tests call \emph{only the public
@@ -422,11 +420,11 @@ this, and also that the reference solution passes 100\% of the tests, before a p
 \toprule
 Project & Group & Tests & Planted smells / source \\
 \midrule
-\texttt{shop\_orders} & clean & 20 & Method B dev set \\
+\texttt{shop\_orders} & clean & 20 & Method B study \\
 \texttt{clinic\_scheduling} & planted & 19 & God class, data class, long param.\ list, primitive obs., magic number \\
 \texttt{hone} & clean & 7 & DevBench (CSV$\to$JSON) \\
 \texttt{warehouse\_ops} & planted & 20 & 3-class cycle, hub, long method \\
-\texttt{event\_scheduler} & clean & 22 & Method B dev set \\
+\texttt{event\_scheduler} & clean & 22 & Method B study \\
 \texttt{course\_portal} & planted & 20 & Deep hierarchy, wide hierarchy, data class \\
 \texttt{readtime} & clean & 8 & DevBench (read-time estimator) \\
 \texttt{expense\_ledger} & planted & 20 & God class, cycle, magic number, primitive obs. \\
@@ -448,22 +446,21 @@ files already written.
 
 \subsection{Conditions as a factorial ablation}
 
-Table~\ref{tab:conds} and Figure~\ref{fig:bench} show the ten conditions. They are arranged so that each proposed component has a
-control that differs from it in only one respect:
+Table~\ref{tab:conds} and Figure~\ref{fig:bench} show the ten conditions. They include
+controls for each method's main components:
 
 \begin{itemize}
   \item \cond{nudge} adds a generic ``avoid these smells'' instruction with no detection. It
   separates the effect of \emph{any} quality instruction from the effect of specific advice.
-  Our mid-project results suggested that this effect explained most of Method~A's early gains.
+  This effect might explain some of Method~A's early gains.
   \item \cond{llm\_dad} and \cond{rules\_dad} replace Method~A's SLM with the writer itself
-  (using the same detector prompts) or with the labelling rules. If \cond{A} beats them, the SLM
-  adds value. If it does not, the SLM is not needed.
+  (using the same detector prompts) or with the labelling rules. They test whether the SLM adds value.
   \item \cond{llm\_review} and \cond{rules\_repair} do the same for Method~B: the writer reviews its
   own code against the same eight skill definitions, or every rule and gate candidate is sent
   unfiltered. The \cond{llm\_review} condition is implemented in the benchmark harness. It is not
   the LLM reviewer that was later added to Method~B's own codebase.
-  \item Repair conditions start from the \emph{same} baseline code as \cond{baseline} in each
-  repeat, so their differences come only from the findings.
+  \item \cond{B}, \cond{llm\_review} and \cond{rules\_repair} start from the \emph{same}
+  \cond{baseline} code in each repeat. \cond{AB} and \cond{ABi} start from \cond{A}'s code.
 \end{itemize}
 
 \begin{table}[t]
@@ -494,15 +491,15 @@ once per project and the same DAD is reused across writers and repeats.
 
 \subsection{Metrics}
 
-The \emph{primary} metrics do not depend on any model under test:
+The \emph{primary} metrics do not use an LLM judge:
 
 \begin{itemize}
   \item \textbf{Correctness:} hidden-test pass rate, run in an isolated virtual environment per project.
   \item \textbf{Independent smell detector:} PyExamine \cite{shivashankar2025pyexamine}, split into code,
   structural and architectural smells. Neither method uses it.
   \item \textbf{Rule counts:} Method~A's AST counts (long parameter lists, long methods, god
-  classes, classes in cycles, magic numbers) and Method~B's eight rule/gate counts. Both are
-  reported per KLOC, because repair changes code size. These are \emph{not} independent: they are
+  classes, classes in cycles, magic numbers) and Method~B's eight rule/gate counts. Table~\ref{tab:main} gives counts per run, and
+  Figure~\ref{fig:pareto} gives changes per KLOC. These are \emph{not} independent: they are
   the detectors that some conditions optimise, and we interpret them with that in mind.
   \item \textbf{Complexity and size:} radon cyclomatic complexity (mean and maximum),
   maintainability index \cite{radon}, and LOC.
@@ -515,8 +512,9 @@ An LLM judge with a unified 14-smell rubric is collected as a \emph{secondary} s
 
 \paragraph{Statistics.} The unit of analysis is a writer--project pair (20 pairs). Within each pair
 we average the three repeats, take the difference from \cond{baseline}, and report the mean with a
-95\% paired bootstrap confidence interval over pairs \cite{efron1993bootstrap}. Pooled means are
-never compared directly.
+95\% paired bootstrap confidence interval over pairs \cite{efron1993bootstrap}. Only Figure~\ref{fig:pareto} ranks conditions by
+their means. Both writers share the same projects, so the pairs are not fully independent. We do
+not correct for multiple comparisons.
 
 \subsection{Harness engineering}
 
@@ -543,8 +541,7 @@ Class 0.902, Hub-like 0.895), held up on unseen names and 39-class diagrams (God
 reached 69.2\% derived severity accuracy with only 1/1,400 invalid JSON. However, it remained weak
 on the two multi-hop graph-traversal smells---Cyclic Dependency (0.283) and Deep Hierarchy
 (0.319)---which pulled overall micro-F1 down to 0.503 (macro-F1 0.713). Method~B's judge reached
-precision 0.88 and recall 0.93 on its labelled mock codebase, but on real code it rubber-stamped
-flag arguments (96\% confirmed) and was over-cautious on duplicated logic (3\%).
+precision 0.88 and recall 0.93 on its tuning codebase. On unlabelled real code, it accepted 96\% of flag-argument candidates and 3\% of duplicated-logic candidates, but these are not accuracy scores.
 
 \subsection{Shared benchmark}
 
@@ -574,25 +571,25 @@ Diagram class coverage & 0.78 & $-$.03 & $-$.01 & $-$.04\sig & $-$.01 & .00 & .0
 \end{tabular}
 \end{table*}
 
-\paragraph{Generation conditions.} None of the four prompt-only conditions changes correctness
-or smell counts detectably: pass-rate changes range from $-$0.021 to +0.033, and every CI includes
-zero. The only significant effects belong to \cond{llm\_dad}, and they go the wrong way: 1.6 more
-PyExamine smells per run and 4 points lower diagram class coverage. The generic \cond{nudge}
-removes 0.9 magic numbers per run, which none of the DAD conditions does.
+\paragraph{Generation conditions.} None of the four prompt-only conditions clearly changes the pass rate:
+changes range from $-$0.021 to +0.033, and every CI includes zero. In Table~\ref{tab:main}, only
+\cond{llm\_dad} has significant effects, and both are worse: 1.6 more
+PyExamine smells per run and 4 points lower diagram class coverage. The generic \cond{nudge} lowers the Rules~A magic-number count by 0.9 per run (CI [$-$1.75,
+$-$0.17]). No DAD condition does so clearly.
 
 \paragraph{Repair conditions.} The three repair conditions lower the Rules~A count by 2.1--3.5 per
 run, mostly by naming constants, and the maximum cyclomatic complexity by 0.8--1.7. They also add
-18--33 lines, which lowers the maintainability index. No repair condition changes the PyExamine
-count significantly. The Rules~B reductions are partly circular, since those rules choose what
+18--33 lines, which lowers the maintainability index. None of these three changes the PyExamine count significantly, but
+\cond{ABi} raises it by 1.4. The Rules~B reductions are partly circular, since those rules choose what
 \cond{B} and \cond{rules\_repair} repair. \cond{llm\_review}, which does not see them, lowers
 Rules~B by 0.7. \cond{rules\_repair} is the only condition that significantly lowers the pass rate
 ($-$6.1 points, CI [$-$10.2, $-$2.7]). Compared directly with \cond{rules\_repair}, \cond{B} passes
 6.2 points more tests (CI [$-$0.2, +12.9]), with a similar complexity reduction (difference
 $-$0.17, CI [$-$0.45, +0.10]).
 
-\paragraph{Combined conditions and structure.} \cond{AB} and \cond{ABi} differ from \cond{B} by
-less than the CI width on every metric. In no condition do god classes and classes in cycles
-change by more than 0.08 per run (baseline 0.95).
+\paragraph{Combined conditions and structure.} \cond{AB} and \cond{ABi} affect complexity and rule counts in
+similar ways to \cond{B}, but we do not test them directly against \cond{B}. No condition clearly
+changes the combined count of god classes and classes in cycles (baseline 0.95).
 
 \begin{figure*}[t]
 \centering
@@ -609,14 +606,14 @@ Method~B rule counts, which some repair conditions optimise directly.}
 
 \paragraph{Trade-offs.} On PyExamine, the Pareto front is \cond{nudge}, \cond{ABi} and
 \cond{rules\_repair} (Figure~\ref{fig:pareto}a). On the rule counts, \cond{llm\_review} also joins it.
-\cond{A} and \cond{B} are dominated in both panels, but by margins within the CIs of
-Table~\ref{tab:main}.
+\cond{A} and \cond{B} are dominated in both panels, but the means alone do not show that these
+differences are significant.
 
 \paragraph{Cost.} Table~\ref{tab:cost} lists what each method adds to a baseline run, which uses
 about 16.5k input and 3.3k output tokens from the writer.
 
 \begin{table}[t]
-\caption{Cost added to a baseline run, mean per run. SLM energy is GPU energy minus idle draw.
+\caption{Cost added to a baseline run, mean per run. SLM energy is GPU energy minus idle draw; writer energy is not included.
 $^\dagger$Method~A's detection runs once per project, not per run.}
 \label{tab:cost}
 \footnotesize
@@ -641,7 +638,8 @@ Table~\ref{tab:mech} measures each method's own steps on the same runs.
 \caption{Mechanism metrics on the benchmark runs. Method~A: detection on the five diagrams with
 planted smells (rules are the labeller, so their false positives are rule hits that were not
 planted), and the share of advisory items still present in code generated with / without the
-advisory. Method~B: share of targeted locations no longer flagged after one repair round, and
+advisory. Method~B: share of targeted locations no longer flagged after one repair round (renamed
+functions also count as resolved), and
 edited files reverted by the guard.}
 \label{tab:mech}
 \footnotesize
@@ -664,27 +662,31 @@ Rules (\cond{rules\_dad}) & 0.67 & 1.00 & 0.67 / 0.69 \\
 
 \paragraph{Method A.} The SLM's advisory finds 77\% of the planted smells at precision 0.53. That is
 better than the writer acting as detector (0.64 recall, 0.35 precision) and below the rules that
-define the labels. The writer barely acts on it: 57\% of the advisory's items are still present in
+define the labels. Uptake appears small: 57\% of the advisory's items are still present in
 code generated with the advisory, against 60\% in baseline code generated without it. The writer's
 own advisory (46\% vs 51\%) and the rule-based one (67\% vs 69\%) show the same small gap.
 
-\paragraph{Method B.} The judge confirms 42\% of the 585 gate candidates in baseline code. Its
-selectivity varies by smell: it confirms 10\% of primitive-obsession, 28\% of duplicated-logic,
+\paragraph{Method B.} Together, the rules and judge send 42\% of 585 candidates for repair. Rules
+decide 45 of these, and the judge reviews the other 540. Its selectivity varies by smell: it confirms 10\% of primitive-obsession, 28\% of duplicated-logic,
 50--53\% of magic-number, message-chain and data-clump candidates, and every flag-argument candidate. One repair
 round removes the static flag at 68--72\% of targeted locations in all three repair conditions,
 and the guard reverts 4--9\% of edited files. (For \cond{llm\_review}, the rate covers only the 98 of
-its 398 findings that the gates also flag.) Filtering therefore changes \emph{how many} locations
-are edited, not how well each is fixed.
+its 398 findings that the gates also flag.) A renamed function can also clear its flag, so this does not measure how well smells
+are fixed. Filtering reduces \emph{how many} findings are sent.
 
 
 \subsection{LLM-as-judge (secondary)}
 \label{sec:judge}
 
 All 600 runs were also judged blind by an LLM (\texttt{gemini-4-hydrogen}) against the
-14-smell rubric, and 411 by a second judge (Claude Sonnet). We use them only as a cross-check.
+14-smell rubric, and 411 have a second set of
+scores (388 by Claude Sonnet, 23 by MiniMax). One writer is also a Gemini model, which may affect
+the scores. We use them only as a cross-check.
 Re-judging 52 runs gave a Jaccard overlap of 0.71 and count differences of about one smell per run,
-which is larger than most effects. The two judges rank runs similarly (Spearman 0.70) but disagree on
-the direction of the effect for four of nine conditions. The only significant judge result is that
+which is larger than most effects. The two sets of scores rank runs
+similarly (Spearman 0.70) but disagree on
+the direction of the effect for four of nine conditions. The only significant Hydrogen result across all
+projects is that
 \cond{llm\_review} reduces medium- and high-severity smells by 0.48 (CI [$-$0.88, $-$0.12]) from 4.0.
 73--83\% of planted design smells are still detected in every condition.
 
@@ -741,62 +743,70 @@ Condition & Comp. & LOC & Smells & God & Magic & Det.\ cost \\
 \subsection{Method B extensions (outside the benchmark)}
 \label{sec:bext}
 
-Method~B's standalone study (blind labels by two people; one project and one repeat) evaluated
-the post-freeze extensions. \emph{Multi-round repair} of \texttt{shop\_orders} code with 14 labelled
+Method~B's standalone study used two blind label sets, with differences settled in a third pass.
+Over three repeats of two projects, baseline code averaged only 4.0 labelled smells per repeat.
+This was below our preset threshold of 10, so we focused on repair. \emph{Multi-round repair}
+(one project, one run per method) of \texttt{shop\_orders} code with 14 labelled
 smells: the SLM-filtered condition fixed 8 and introduced 4, sending all candidates fixed 7 and
 introduced 1, and an LLM-only review found nothing. Round-1 precision was 47\% with the judge and
-20\% without it. Neither edited version was usable, because both called methods that did not exist
-(19 and 12 of 42 tests passing). \emph{In-loop generation}, one run per project, passed all tests at
+20\% without it. Of the 14 smells, 6 were clearly added, below our target of 10--15. Neither edited version was
+usable, because both called methods that did not exist (19 and 12 of 42 tests passing). SLM
+filtering used 32\% fewer writer tokens than sending all candidates, but took 17$\times$ as long. \emph{In-loop generation}, one run per project, passed all tests at
 1.7--2.2$\times$ the writer tokens, with one labelled smell fewer than the baseline mean, which is
-within labeller variation.
+within label variation. On one of the two projects, all feedback came from rules, not the SLM.
 
 %% =====================================================================
 \section{Discussion}
 \label{sec:discussion}
 
-\paragraph{Why design-time advice had no effect.} Method~A fails at uptake, not at detection. Its
-advisory named most of the planted smells, but code generated with it kept almost as many of them
+\paragraph{Why design-time advice had no clear benefit.} Low uptake may be the main reason. Method~A's
+advisory named most of the planted smells, although only 53\% of its findings were correct, but code generated with it kept almost as many of them
 as code generated without it (Table~\ref{tab:mech}). The diagram that contains each smell is also
 in the prompt, and the writers follow its class structure. Our hidden tests call only the public
-facade, so nothing prevented a writer from splitting a god class, yet none did. For these writers,
-an annotation on a design seems too weak a signal. A design-time method would probably have to
+facade, so splitting a god class would not fail
+them. For these writers, advice added to an
+unchanged design may be too weak a signal. Method~A's single-file studies found fewer smells with
+advice, but they used different tasks, prompts and measures. The fixed file layout in our
+benchmark may limit changes, but we did not test this. A design-time method would probably have to
 revise the diagram itself, which we did not test.
 
-\paragraph{What the SLM contributed in Method~B} The judge changes which locations are repaired,
-not how well: every source of findings had a resolution rate of 68--72\%. Sending fewer findings
+\paragraph{What the SLM contributed in Method~B} The judge changes which locations are repaired. Static flags cleared at similar rates
+(68--72\%) for all three sources of findings, but this does not measure repair quality. Sending fewer findings
 went with fewer broken tests. \cond{rules\_repair}, which sends 2.4 times as many findings as
 \cond{B}, is the only condition that lowered the pass rate, but the direct difference between the
 two is not significant. Method~B's standalone study points the same way: on labelled code,
 precision was 47\% with the judge and 20\% without it (Section~\ref{sec:bext}). The judge's
-selectivity also varies by smell. It confirms every flag-argument candidate, so for that smell it
-adds nothing over the gate.
+selectivity also varies by smell. It confirms every flag-argument candidate, so it does not filter that
+smell.
 
 \paragraph{Implications for autonomous pipelines.} B\"ockeler~\cite{boeckeler2026sensors}
 contrasts cheap deterministic sensors with expensive semantic review. Our results suggest a third
 role for a small model: a semantic gate between a deterministic sensor and the generator, which
 decides which signals justify a repair call. In that role, the SLM replaced about 20k large-model
-review tokens per run with about 22\,s of local GPU time (Table~\ref{tab:cost}), with outcomes
-similar to the large model reviewing its own code. It is an open question whether this holds for
+review tokens per run with about 22\,s of local GPU time (Table~\ref{tab:cost}), but we did not test whether their results are equivalent. It is an open question whether this holds for
 larger codebases, where repairs more often break cross-file references. Method~B's standalone study
 suggests that per-file repair is where such pipelines fail.
 
 %% =====================================================================
 \section{Threats to Validity}
 
-\paragraph{Construct.} Method~A's training labels, gold labels and Rules~A counts come from the same
-rules, so its detection accuracy measures how well it recovers those rules. Rules~B nominates
-the findings that \cond{B} and \cond{rules\_repair} repair. PyExamine is the only detector independent of both methods.
+\paragraph{Construct.} Method~A's labels and Rules~A counts are rule-based, so its synthetic
+test scores measure how well it learned those rules. Method~B's tuning program, labels, gates and
+skill files were developed together. Labels vary even for identical code (14 and then 13 smells,
+with 11 in both). Adding the smells and settling label differences were not fully independent. The
+final check of whether each smell was fixed was not blind. Rules~B nominates
+the findings that \cond{B} and \cond{rules\_repair} repair. Among the static smell detectors,
+only PyExamine is independent of both methods.
 
 \paragraph{Internal.} Both writers are non-deterministic even at low temperature. Three repeats
-per cell leave a within-cell standard deviation (1.5 judge smells, 7.6 points of pass rate) that is
-larger than most effects. The writers differ more than the conditions: Gemini passes 67\% of
+per cell leave a within-cell standard deviation (on average, 1.6 judge smells and 9.8 points of pass rate) that is larger than most effects. The writers differ more than the conditions: Gemini passes 67\% of
 tests at baseline and Nemotron 23\%. 102 of 300 Nemotron runs pass no test, and in 57 of them pytest
 collects no tests because the package fails to import. The benchmark evaluates frozen versions of both methods
-(\texttt{d6360cd}, \texttt{aaf0281}). It uses the versions of \texttt{shop\_orders} and
+(\texttt{d6360cd} plus \texttt{f1caf8a}, and \texttt{aaf0281}). It uses the versions of \texttt{shop\_orders} and
 \texttt{event\_scheduler} from before commits \texttt{de1d481} and \texttt{332e73d}. Method~B
 features added after the freeze are not benchmarked.
 
-\paragraph{External.} The projects are small (300 LOC on average), and five were written by us. The
+\paragraph{External.} The projects are small (300 LOC on average), and seven were written by us. The
 results apply to two mid-size writers and may not hold for frontier models or large codebases.
 
 %% =====================================================================
@@ -804,14 +814,21 @@ results apply to two mid-size writers and may not hold for frontier models or la
 
 We designed two SLM-based smell sensors for an LLM code-generation pipeline: a fine-tuned design
 advisor that acts before generation, and a gate--judge--repair loop that acts after it. We also
-designed a benchmark that can attribute effects to the SLM. In this setting, the design-time
-advisory is detected but not acted on, and the post-generation SLM decides which findings reach
-repair at a fraction of the cost of LLM self-review. The controls (a generic nudge, LLM-only and
-rules-only ablations) and an independent detector were needed to reach these conclusions. Without
-them, both methods would have looked effective. Future work: (1)~a design-time method that rewrites the diagram
+designed a benchmark with controls that help separate the SLM's effect. In this setting, the
+advisory had no clear benefit. The post-generation SLM reduced how many findings reached repair
+and used far fewer writer tokens than LLM self-review. It did not make repair safe: in a separate
+study, the repaired code called methods that did not exist. The controls (a generic nudge, LLM-only and
+rules-only ablations) and an independent detector helped us interpret these results. Future work: (1)~a design-time method that rewrites the diagram
 instead of annotating it; (2)~cross-file reference checks in the repair guard; (3)~the in-loop
-mode and the post-freeze Method~B extensions inside the shared benchmark; (4)~human-labelled smells on a sample of benchmark code
-to replace the LLM judge as the semantic reference.
+mode and the post-freeze Method~B extensions inside the shared benchmark; (4)~an independently labelled sample of benchmark code.
+
+\section*{AI Tool Use}
+Claude Opus 5.5 and Sonnet 5.5 (through Claude Code) helped generate sample codebases (including
+added smells), skill files, specifications, tests and code, and helped with analysis and writing.
+Opus 5.5, Sonnet 5.5 and DeepSeek V4.1 Flash were used for labelling. Gemini 3.5 Flash-Lite and
+Nemotron 3.5 Lightning generated and repaired code. Qwen2.5-1.5B-Instruct and Qwen2.5-Coder 7B were
+the SLMs, and Qwen2.5-Coder 1.5B was used in early tests. Gemini 4 Hydrogen, Claude Sonnet 5.5 and
+MiniMax M3.1 Flash were judges in the benchmark.
 
 \begin{acks}
 Method~A (adapters, DAD pipeline): Shruthi Bathini.
