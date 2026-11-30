@@ -112,7 +112,7 @@ Parameter-efficient fine-tuning (LoRA \cite{hu2022lora}, QLoRA \cite{dettmers202
 practical to specialise 1--7B models such as Qwen2.5 \cite{qwen2024qwen25} and Qwen2.5-Coder
 \cite{hui2024qwen25coder} on a single consumer GPU. LLM-as-judge evaluation \cite{zheng2023judging}
 is popular, but its consistency is a known concern. For that reason we treat it only as a
-secondary signal (\S\ref{sec:judge}).
+secondary signal (Section~\ref{sec:judge}).
 
 %% =====================================================================
 \section{Design Principles}
@@ -287,10 +287,12 @@ retry with the error, and after that the file is reverted. Tests are never run i
 The same repair routine serves every repair condition, so only the \emph{findings} differ
 between them.
 
-\paragraph{In-loop variant.} The Method~B codebase also contains an in-loop mode that runs the same
-scan after each file is generated and feeds findings back before the next file, plus a
-cross-file fixer for duplicates that span two files. These were evaluated in a separate
-standalone study and are not part of the shared benchmark below.
+\paragraph{Variants outside the benchmark.} At the version used by the benchmark, Method~B also
+had an \emph{in-loop} mode: it runs the same scan after each file is generated and feeds the
+findings back before the next file. After the benchmark freeze, Method~B gained a cross-file
+fixer for duplicates that span two files, multi-round iterative repair, and a prompt guard.
+Neither the in-loop mode nor these additions are part of the shared benchmark.
+Section~\ref{sec:bext} summarises their standalone evaluation.
 
 \subsection{Combining the methods}
 
@@ -308,6 +310,17 @@ The two methods were first built and evaluated separately, with different inputs
 smell lists and metrics, so they could not be compared. We therefore built a shared harness
 (\texttt{bench/}) that runs both methods unchanged, by importing their functions, on identical
 inputs.
+
+\paragraph{Versions.} The benchmark freezes each method at the commit it was run against:
+Method~A at \texttt{d6360cd} and Method~B at \texttt{aaf0281} (tag \texttt{bench-600-frozen}).
+All benchmark numbers in this report refer to those versions. Method~B kept evolving afterwards,
+with a cross-file fixer, multi-round iterative repair and a prompt guard. A full rerun (600
+generations plus scoring) takes most of a day, so there was no time to repeat it. Those
+additions are therefore evaluated only in Method~B's standalone study
+(Section~\ref{sec:bext}). The two \cond{clean\_spec} projects borrowed from Method~B were also revised
+after the freeze (a rounding rule in \texttt{shop\_orders}, and spec and test fixes in
+\texttt{event\_scheduler}, commits \texttt{de1d481} and \texttt{332e73d}). The benchmark uses the
+earlier versions.
 
 \subsection{Projects}
 
@@ -376,7 +389,8 @@ control that differs from it in only one respect:
   adds value. If it does not, the SLM is not needed.
   \item \cond{llm\_review} and \cond{rules\_repair} do the same for Method~B: the writer reviews its
   own code against the same eight skill definitions, or every rule and gate candidate is sent
-  unfiltered.
+  unfiltered. The \cond{llm\_review} condition is implemented in the benchmark harness. It is not
+  the LLM reviewer that was later added to Method~B's own codebase.
   \item Repair conditions start from the \emph{same} baseline code as \cond{baseline} in each
   repeat, so their differences come only from the findings.
 \end{itemize}
@@ -426,7 +440,7 @@ The \emph{primary} metrics do not depend on any model under test:
   counter minus idle draw).
 \end{itemize}
 
-An LLM judge with a unified 14-smell rubric is collected as a \emph{secondary} signal (\S\ref{sec:judge}).
+An LLM judge with a unified 14-smell rubric is collected as a \emph{secondary} signal (Section~\ref{sec:judge}).
 
 \paragraph{Statistics.} The unit of analysis is a writer--project pair (20 pairs). Within each pair
 we average the three repeats, take the difference from \cond{baseline}, and report the mean with a
@@ -543,8 +557,30 @@ And only one judge result is significant: \cond{llm\_review} reduces medium- and
 by 0.48 (CI [$-$0.88, $-$0.12]) from 4.0. The judge also confirms the structural finding above:
 73--83\% of planted design smells are still detected in every condition.
 
+\subsection{Method B extensions (outside the benchmark)}
+\label{sec:bext}
+
+Method~B's standalone study evaluated the post-freeze extensions and the in-loop mode on its own
+two projects. Its smells were labelled blind by two people. These results are preliminary: one
+project and one repeat for repair, and one run per project for the in-loop mode.
+
+\paragraph{Multi-round repair.} The study started from \texttt{shop\_orders} code with 14 labelled
+smells (630 lines, 42 of 42 tests passing) and ran up to two repair rounds. The SLM-filtered
+condition fixed 8 smells and introduced 4. Sending all candidates fixed 7, partly fixed 2 and
+introduced 1. An LLM-only review found nothing and made no edits. Precision of the round-1
+findings was 47\% with SLM filtering, against 20\% for all candidates. This matches the benchmark's
+finding that the SLM works as a filter. However, neither edited version was usable: both called
+methods that did not exist (tests passing fell to 19 and 12 of 42). This is the cross-file
+failure that the import guard cannot catch (Section~\ref{sec:discussion}).
+
+\paragraph{In-loop generation.} One in-loop run per project passed all hidden tests. It used
+1.7--2.2$\times$ the writer tokens of a baseline run and about 300--1,200\,s of SLM time. Each
+run had one labelled smell fewer than the baseline mean (2.0$\to$1 and 3.0$\to$2), which is
+within the variation between labellers on identical code.
+
 %% =====================================================================
 \section{Discussion: Lessons for Autonomous SE}
+\label{sec:discussion}
 
 \paragraph{A design document is a stronger signal than advice about it.} Writers treat the
 UML diagram as the specification and the advisory as a suggestion. When the two conflict, the
@@ -579,9 +615,10 @@ the findings that \cond{B} and \cond{rules\_repair} repair. PyExamine is the onl
 
 \paragraph{Internal.} Both writers are non-deterministic even at low temperature. Three repeats
 per cell leave a within-cell standard deviation (1.5 judge smells, 7.6 points of pass rate) that is
-larger than most effects. Two \cond{clean\_spec} projects were later revised by Method~B's own study
-(a rounding rule in \texttt{shop\_orders}, test fixes in \texttt{event\_scheduler}). The benchmark
-used the earlier versions.
+larger than most effects. The benchmark evaluates frozen versions of both methods
+(\texttt{d6360cd}, \texttt{aaf0281}). It uses the versions of \texttt{shop\_orders} and
+\texttt{event\_scheduler} from before commits \texttt{de1d481} and \texttt{332e73d}. Method~B
+features added after the freeze are not benchmarked.
 
 \paragraph{External.} The projects are small (300 LOC on average), and five were written by us. The
 results apply to two mid-size writers and may not hold for frontier models or large codebases.
@@ -595,7 +632,7 @@ designed a benchmark that can attribute effects to the SLM. In this setting, the
 post-generation SLM is useful as a filter that makes repair safe, while the design-time advisory
 does not change what the writer produces. Future work: (1)~a design-time method that rewrites the diagram
 instead of annotating it; (2)~cross-file reference checks in the repair guard; (3)~the in-loop
-variant inside the shared benchmark; (4)~human-labelled smells on a sample of benchmark code
+mode and the post-freeze Method~B extensions inside the shared benchmark; (4)~human-labelled smells on a sample of benchmark code
 to replace the LLM judge as the semantic reference.
 
 \begin{acks}
