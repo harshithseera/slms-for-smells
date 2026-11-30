@@ -18,6 +18,7 @@ import argparse
 import csv
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -84,14 +85,32 @@ DIAGRAM_SMELLS = ["god_class", "cyclic_dependency", "hub_like_modularization", "
                   "data_class", "long_method", "long_parameter_list", "primitive_obsession", "magic_numbers"]
 
 
-def claude(prompt: str, timeout: int = 900) -> dict:
-    """One Sonnet call through the logged-in Claude Code CLI; returns the parsed JSON reply."""
+def parse_instances(text: str):
+    """The reply's last {"instances": ...} object (the judge occasionally restates its answer)."""
+    for start in reversed([m.start() for m in re.finditer(r'\{\s*"instances"', text)]):
+        obj = dad.smell_rules.extract_obj(text[start:])
+        if isinstance(obj, dict) and isinstance(obj.get("instances"), list):
+            return obj
+    return dad.smell_rules.extract_obj(text)
+
+
+def claude(prompt: str, timeout: int = 900, tries: int = 2) -> dict:
+    """One Sonnet judgement through the logged-in Claude Code CLI (one retry on an unusable reply)."""
+    for attempt in range(tries):
+        try:
+            return _claude_once(prompt, timeout)
+        except ValueError:
+            if attempt == tries - 1:
+                raise
+
+
+def _claude_once(prompt: str, timeout: int) -> dict:
     p = subprocess.run(["claude", "-p", "--model", JUDGE_MODEL, "--output-format", "json"], input=prompt,
                        capture_output=True, text=True, timeout=timeout)
     if p.returncode != 0:
         raise RuntimeError(f"claude CLI failed ({p.returncode}): {p.stderr[-500:]}")
     wrapper = json.loads(p.stdout)
-    obj = dad.smell_rules.extract_obj(wrapper.get("result", ""))
+    obj = parse_instances(wrapper.get("result", ""))
     if not isinstance(obj, dict) or not isinstance(obj.get("instances"), list):
         raise ValueError(f"judge reply is not the expected JSON: {wrapper.get('result', '')[:300]}")
     obj["instances"] = [i for i in obj["instances"] if isinstance(i, dict) and i.get("smell") in SMELLS]

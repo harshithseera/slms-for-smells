@@ -25,6 +25,7 @@ condition done; a failure writes error.json and the condition is retried on the 
 from __future__ import annotations
 
 import argparse
+import ast
 import copy
 import json
 import os
@@ -262,13 +263,28 @@ def cost(**kw) -> dict:
     return {"calls": 0, "tokens_in": 0, "tokens_out": 0, "seconds": 0.0, **kw}
 
 
+def syntax_check(retries: list):
+    """on_write hook, same for every condition and writer: a file that does not parse gets one rewrite with
+    the error message; a second failure is kept as the model's own failure."""
+    def on_write(code: str, attempt: int) -> WriteOutcome:
+        try:
+            ast.parse(code)
+        except SyntaxError as e:
+            if attempt == 0:
+                retries.append(e.msg)
+                return WriteOutcome(f"The file does not parse: SyntaxError: {e.msg} (line {e.lineno}). "
+                                    "Reply with the complete corrected file.", False)
+        return WriteOutcome("Saved.", True)
+    return on_write
+
+
 def generate(project, llm, extra: str, out: Path) -> dict:
     code_dir = prepare_workspace(project, out / "code")
     rl = RunLog(out / "events.jsonl", out.name, project.name, out.name)
-    gen = UnitGenerator(llm, project, {"use_tools": False}, rl, max_turns=3)
-    written, c, gave_up = {}, cost(), []
+    gen = UnitGenerator(llm, project, {"use_tools": False}, rl, max_turns=4)
+    written, c, gave_up, retries = {}, cost(), [], []
     for path in project.source_files():
-        ur = gen.generate(path, written, lambda code, i: WriteOutcome("Saved.", True), extra)
+        ur = gen.generate(path, written, syntax_check(retries), extra)
         written[path] = ur.code
         (code_dir / path).parent.mkdir(parents=True, exist_ok=True)
         (code_dir / path).write_text(ur.code)
@@ -279,7 +295,7 @@ def generate(project, llm, extra: str, out: Path) -> dict:
         if ur.gave_up or not ur.code.strip():
             gave_up.append(path)
     rl.close()
-    return {"llm": c, "files_without_code": gave_up}
+    return {"llm": c, "files_without_code": gave_up, "syntax_retries": len(retries)}
 
 
 REVIEW = """Review `{path}` for the code smells defined below. Report only real instances in this file.

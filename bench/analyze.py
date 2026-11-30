@@ -145,7 +145,7 @@ def detection(runs: Path) -> list[tuple]:
         dets = {}
         if (runs / "dad" / f"{proj}.json").exists():
             dets["A: fine-tuned SLM"] = json.loads((runs / "dad" / f"{proj}.json").read_text())
-        for w in sorted(p.parent.name for p in runs.glob(f"*/{proj}/llm_dad.json")):
+        for w in sorted(p.parent.parent.name for p in runs.glob(f"*/{proj}/llm_dad.json")):
             dets[f"writer as detector ({w})"] = json.loads((runs / w / proj / "llm_dad.json").read_text())
         for name, det in dets.items():
             preds = [(A_TO_ID.get(x["smell"]), {("", x["class"])}) for k in ("design", "code") for x in det[k]["items"]]
