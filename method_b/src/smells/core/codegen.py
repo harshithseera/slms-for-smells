@@ -135,9 +135,12 @@ class UnitGenerator:
             code, call_id = extract_code(res, path)
             assistant = {"role": "assistant", "content": res.text or ""}
             if res.tool_calls:
+                # Gemini rejects the next turn unless its thought signature (in extra_content) is sent back
+                raw = {c.get("id"): c for c in res.raw_message.get("tool_calls") or []}
                 assistant["tool_calls"] = [
                     {"id": tc.id, "type": "function",
-                     "function": {"name": tc.name, "arguments": tc.raw_arguments or json.dumps(tc.arguments)}}
+                     "function": {"name": tc.name, "arguments": tc.raw_arguments or json.dumps(tc.arguments)},
+                     **({"extra_content": raw[tc.id]["extra_content"]} if raw.get(tc.id, {}).get("extra_content") else {})}
                     for tc in res.tool_calls
                 ]
             messages.append(assistant)

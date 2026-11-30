@@ -183,3 +183,32 @@ def test_imports_are_detected(code, expected):
 def test_import_check_hides_api_keys(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "secret")
     assert import_errors({"m.py": "import os\nassert 'GEMINI_API_KEY' not in os.environ\n"}, sys.executable) is None
+
+
+# --- feedback turns
+
+def test_gemini_thought_signatures_are_sent_back_with_tool_calls(tmp_path):
+    from smells.core.codegen import UnitGenerator, WriteOutcome
+    from smells.core.models import ToolCall
+
+    extra = {"google": {"thought_signature": "SIG"}}
+
+    class Project:
+        def design_docs(self):
+            return ""
+
+        def source_files(self):
+            return ["m.py"]
+
+    class Log:
+        def event(self, *a, **k):
+            pass
+
+    def reply(*a):
+        return ChatResult(text="", tool_calls=[ToolCall("c1", "write_file", {"path": "m.py", "content": "x = 1"})],
+                          raw_message={"tool_calls": [{"id": "c1", "extra_content": extra}]})
+
+    llm = FakeChatModel(reply)
+    UnitGenerator(llm, Project(), {}, Log()).generate("m.py", {}, lambda code, i: WriteOutcome("fix it", accept=i == 1))
+    sent = next(m for m in llm.calls[1] if m["role"] == "assistant")
+    assert sent["tool_calls"][0]["extra_content"] == extra

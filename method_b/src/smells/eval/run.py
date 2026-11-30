@@ -269,6 +269,43 @@ def cmd_label(a) -> None:
         raise SystemExit(str(e))
 
 
+def cmd_features(a) -> None:
+    from smells.core.models import failure_kind, get_model
+    from smells.eval.scan import collect_files
+    from smells.fixing.features import add_features
+
+    cfg = load_config(a.config)
+    try:
+        res = add_features(get_model(cfg, "codegen"), collect_files(Path(a.start)), a.package,
+                           [Path(p) for p in a.specs], Path(a.tests), [Path(p) for p in a.feature_tests],
+                           Path(a.out), a.python, docs=[Path(p) for p in a.docs])
+    except ValueError as e:
+        raise SystemExit(str(e))
+    except Exception as e:  # noqa: BLE001
+        raise SystemExit(f"stopped ({failure_kind(e)}): {type(e).__name__}: {str(e)[:500]}")
+    for f in res["features"]:
+        tries = ", ".join(x.get("problem") or f"{x['passed']}/{x['tests']} tests" for x in f["attempts"])
+        print(f"feature {f['feature']}: {'accepted attempt ' + str(f['accepted']) if f['accepted'] else 'none passed'} ({tries})")
+    print(f"{res['completed']} of {len(a.specs)} features added -> {Path(a.out) / 'final'}")
+
+
+def cmd_iterate(a) -> None:
+    from smells.core.models import get_model
+    from smells.eval.scan import collect_files
+    from smells.fixing.iterate import format_run, iterate
+
+    cfg = load_config(a.config)
+    try:
+        res = iterate(cfg, collect_files(Path(a.start)), a.method, Path(a.out), [Path(p) for p in a.tests], a.python,
+                      get_model(cfg, "codegen"), get_model(cfg, "judge_code") if a.method == "slm" else None,
+                      Path(a.design).read_text() if a.design else "", a.rounds)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    print(format_run(res))
+    if res["outcome"] != "complete":
+        raise SystemExit(1)
+
+
 def cmd_check(a) -> None:
     raise SystemExit(0 if check_models(load_config(a.config)) else 1)
 
@@ -353,6 +390,27 @@ def main(argv: list[str] | None = None) -> None:
     ls.add_argument("--key", default=None, help="default: <packet>.key.json")
     ls.add_argument("--decide", action="store_true", help="apply the decision rule saved in the key (Part 1a)")
     lb.set_defaults(fn=cmd_label)
+    ft = sub.add_parser("features", help="add features to existing code, keeping versions that pass every test")
+    ft.add_argument("start", help="folder with the starting code (tests in it are skipped)")
+    ft.add_argument("--package", required=True, help="e.g. shop")
+    ft.add_argument("--specs", nargs="+", required=True, help="one spec per feature, in order")
+    ft.add_argument("--docs", nargs="*", default=[], help="original requirements to include in every prompt")
+    ft.add_argument("--tests", required=True, help="folder with the existing tests")
+    ft.add_argument("--feature-tests", nargs="+", required=True, help="one test folder per feature, in the same order")
+    ft.add_argument("--out", required=True)
+    ft.add_argument("--python", required=True)
+    ft.add_argument("--config", default=None)
+    ft.set_defaults(fn=cmd_features)
+    it = sub.add_parser("iterate", help="find and fix smells for up to N rounds with one method")
+    it.add_argument("start", help="folder with the starting code (tests in it are skipped)")
+    it.add_argument("--method", choices=["slm", "llm_only", "all_candidates"], required=True)
+    it.add_argument("--tests", nargs="+", required=True, help="test folders (never shown to a model)")
+    it.add_argument("--design", default=None, help="UML class diagram (Markdown), used by every method")
+    it.add_argument("--rounds", type=int, default=2)
+    it.add_argument("--out", required=True)
+    it.add_argument("--python", required=True)
+    it.add_argument("--config", default=None)
+    it.set_defaults(fn=cmd_iterate)
     k = sub.add_parser("check", help="ping the configured models before a real run")
     k.add_argument("--config", default=None)
     k.set_defaults(fn=cmd_check)

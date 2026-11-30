@@ -267,6 +267,29 @@ Then go to Phase 8.
 **Run Phases 5–7 only if the rule says no.** The specs are used to generate the
 starting code, but they aren't part of the repair input.
 
+## Part 2 scope for this run (about 4 hours)
+
+**This replaces the larger Part 2 design where they differ.** It was chosen after Part 1a,
+but before any features were generated or repairs run. The larger design is still the plan
+for later work.
+
+- **Starting code:** `shop_orders` Part 1a repeat 3 (382 lines, 20 of 20 tests passing).
+  Using one project keeps the work within the time available. It also has more gate
+  candidates than `event_scheduler` (23 and 8), so it tests filtering more.
+- **Features:** Gemini adds (1) coupons, then (2) partial returns and refunds. Each request
+  describes only the behaviour and doesn't mention smells. The expected size is 500-700 lines.
+- **Feature tests:** a separate model writes the specs, hidden tests and a reference solution
+  before Gemini starts. The reference must pass every test. Gemini sees the PRD, the
+  current code, the new spec and earlier feature specs, but never the tests or results. Each feature gets up to 3 attempts, all logged. Keep the first that
+  passes all the old and new tests. If none do, keep the last version that passed.
+- **Adding smells:** if the code has at least 10 labelled smells after the features, add
+  none. Otherwise, add 10-15, plus some clean lookalikes. Report existing, feature and
+  added smells separately. Every test must still pass.
+- **Repairs:** `slm`, `llm_only` and `all_candidates`, once each from the same frozen code,
+  with up to **2 rounds**. All three methods must be run.
+- **Limits:** one project and one repeat give preliminary results. They can't show how much
+  results vary or whether they apply to larger codebases.
+
 ## Phase 5: create the starting sets
 
 - [x] For each main project, choose the first Part 1a run that passes every hidden test.
