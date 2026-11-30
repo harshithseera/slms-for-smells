@@ -59,5 +59,5 @@ All 600 runs are generated and scored (hidden tests, PyExamine, Method A and B r
 | `report_figures.py` | Figure 4 of the report (Pareto front) |
 | `mechanism.py` | Table 6 of the report (Method A detection and uptake, Method B filter and repair); needs `runs/` |
 
-`interim_results.md`, `plan.md` and `analyze.py` are earlier working documents. The final
+`interim_results.md` and `analyze.py` are earlier working files. The final
 numbers are the ones in `report/main.pdf`.
