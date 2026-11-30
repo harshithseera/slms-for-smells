@@ -54,11 +54,11 @@ Everything is in memory; there is no UI, network or database.
   when the order is priced.
 - **PriceBreakdown** (dataclass): `subtotal`, `discount`, `tax`, `total`.
 - **PricingEngine(rules=None, tax_rate=0.2)**, `price(order)` → `PriceBreakdown`:
-  1. `subtotal` = sum of line totals.
+  1. `subtotal` = sum of line totals, rounded to 2 decimals.
   2. Each line gets the **largest** discount of the rules that apply to it (rules do not
      stack); rounded to 2 decimals per line.
   3. Tier discount = tier percentage of (`subtotal` − line discounts), rounded to 2 decimals.
-  4. `discount` = line discounts + tier discount.
+  4. `discount` = line discounts + tier discount, rounded to 2 decimals.
   5. `tax` = `tax_rate` × (`subtotal` − `discount`), rounded to 2 decimals.
   6. `total` = `subtotal` − `discount` + `tax`, rounded to 2 decimals.
 

@@ -31,3 +31,6 @@ docs/report/
 bench/runs*/
 bench/projects/devbench/
 bench/keys.env
+
+# local backup of files that are not on GitHub
+/backup/

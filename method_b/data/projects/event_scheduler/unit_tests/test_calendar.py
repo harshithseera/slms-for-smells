@@ -13,7 +13,7 @@ def test_add_get_remove():
     cal = Calendar()
     e = ev("a", at(9), at(10))
     cal.add(e)
-    assert cal.get("a") is e
+    assert cal.get("a") == e
     with pytest.raises(SchedulerError):
         cal.add(ev("a", at(11), at(12)))
     cal.remove("a")

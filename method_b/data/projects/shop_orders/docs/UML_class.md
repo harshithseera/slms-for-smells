@@ -1,5 +1,7 @@
 # UML class
 
+`Invoices` stands for the module-level functions in `shop/invoices.py`; it is not a class.
+
 ```mermaid
 classDiagram
     class ShopError {

@@ -1,30 +1,57 @@
 # FROZEN benchmark configuration. Reported numbers come only from this file.
-# Status: NOT YET FROZEN (Phase 2). Fill the TODOs, then tag the commit
-# (e.g. `git tag bench-v1`) before collecting any reported numbers.
+# Status: FROZEN for Part 1a (tag method-b-v1) and Part 2 repair (tag method-b-part2-v1). The
+# settings are the same for both. Any change needs a new tag, and everything it affects must
+# be rerun.
 # Record the API run date of every run in the run log (done automatically).
 
-frozen: false
+frozen: true
+
+# Versions at the freeze. The hashes are the ones saved in each run set's set.json:
+# core = gates, rules, judge prompts and skill files; generation = generation prompts and code.
+versions:
+  core: 1017b87a569e750a          # Part 1a
+  generation: 77df68e25c860d10    # Part 1a
+  part2:                          # also saved in each repair run's summary.json
+    core: 666ca754373dda55        # only codegen.py changed (Gemini thought signatures)
+    fixing: b4a87abe6708d8cc
+    eval: aaa257dceaa29caa
+    start_code: 560cced763ec0172
+    start_labels: c5705a095c192336  # first 16 characters of the file's SHA-256
+  skills:
+    duplicated_logic: 2
+    long_method: 2
+    long_parameter_list: 2
+    magic_numbers: 1
+    primitive_obsession: 1
+    data_clumps: 2
+    message_chains: 1
+    flag_argument: 2
 
 models:
   codegen:
-    base_url: TODO            # API endpoint of the chosen code-gen LLM
-    model: TODO               # exact versioned model id
-    api_key_env: TODO
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai   # Google AI Studio
+    model: gemini-3.5-flash-lite
+    api_key_env: GEMINI_API_KEY   # the key itself is in .env
     temperature: 0
-    seed: 42
-    max_tokens: 4096
+    seed: null                # Gemini's OpenAI endpoint rejects "seed"; null = not sent
+    max_tokens: 16384
     use_tools: true
     timeout_s: 600
+    extra_body:
+      reasoning_effort: low
   judge_code:
     base_url: http://localhost:11434/v1
-    model: TODO               # exact Ollama tag + digest, e.g. qwen2.5-coder:7b@sha256:...
-    quantization: TODO        # e.g. q4_K_M
+    model: qwen2.5-coder:7b
+    # Recorded, not sent to Ollama. Compare with the ID in `ollama list` before the freeze.
+    digest: sha256:dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364
+    quantization: Q4_K_M
+    context_length: 16384     # recorded, not sent: set by OLLAMA_CONTEXT_LENGTH when starting Ollama
     api_key_env: null
     temperature: 0
     seed: 42
     max_tokens: 1024
     json_mode: false         # Ollama's forced-JSON mode makes small models answer {"findings": []} every time
-    timeout_s: 300
+    timeout_s: 600            # as in the dev config; 7B is slow on an M2 Air
 
 in_loop:
   max_fix_rounds: 2

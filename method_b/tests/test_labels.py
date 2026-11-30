@@ -67,10 +67,10 @@ def review_all(packet):
 
 
 def fill(packet, rows):
-    """rows: (item, smell, target, label)"""
+    """rows: (item, smell, target, label[, notes])"""
     review_all(packet)
     L._write_csv(packet / "labels.csv", L.LABEL_COLS,
-                 [dict(zip(L.LABEL_COLS, (*r, ""))) for r in rows])
+                 [dict(zip(L.LABEL_COLS, (*r, "money: repeated" if r[1] == L.PER_CONCEPT else ""))) for r in rows])
 
 
 def item_for(key, project, repeat, mode="baseline"):
@@ -165,7 +165,9 @@ def test_unreviewed_files_block_scoring(env):
     (("item_01", "primitive_obsession", "pkg/a.py::Cart.nope", "smell"), "no function or class"),
     (("item_01", "primitive_obsession", "pkg/a.py", "smell"), "must look like file::name"),
     (("item_01", "long_method", "", "smell"), "target is empty"),
-    (("item_01", "primitive_obsession", "pkg/b.py::tax | pkg/b.py::fee", "smell"), "one target per row"),
+    (("item_01", "magic_numbers", "pkg/b.py::tax | pkg/b.py::fee", "smell"), "one target per row"),
+    (("item_01", "primitive_obsession", "pkg/b.py::tax", "smell", "rounding"), "start with the concept"),
+    (("item_01", "primitive_obsession", "pkg/b.py::tax", "borderline", ": rounding"), "start with the concept"),
     (("item_01", "data_clumps", "pkg/b.py::tax", "smell"), "at least two"),
     (("item_01", "duplicated_logic", "pkg/b.py::tax | pkg/b.py::tax", "smell"), "listed twice"),
 ])
@@ -190,6 +192,33 @@ def test_valid_targets_and_group_rows(env):
         L.read_labels(env.out)
 
 
+def test_primitive_obsession_counts_once_per_concept_and_item(env):
+    env.runs()
+    key = env.make()
+    P, both = L.PER_CONCEPT, "pkg/b.py::tax | pkg/b.py::fee"
+    fill(env.out, [("item_01", P, both, "smell", "money: rounding"),
+                   ("item_01", P, both, "smell", "email: checks"),  # another concept in the same functions
+                   ("item_02", P, both, "smell", "money: rounding"),  # another item
+                   ("item_01", P, "pkg/b.py::total", "not_a_smell", "only stored")])
+    run = key["items"]["item_01"]
+    row = next(r for r in L.score(env.out)["runs"] if (r["project"], r["repeat"]) == (run["project"], run["repeat"]))
+    assert row["by_smell"] == {P: 2}
+    fill(env.out, [("item_01", P, "pkg/b.py::tax", "smell", "money: rounding"),
+                   ("item_01", P, "pkg/b.py::fee", "borderline", " Money : format")])
+    with pytest.raises(L.LabelError, match="'money' already has a row in item_01"):
+        L.read_labels(env.out)
+
+
+def test_concept_rows_match_when_one_person_lists_a_single_function():
+    def row(smell, *targets):
+        return {"item": "item_01", "smell": smell, "targets": frozenset(targets)}
+    P = L.PER_CONCEPT
+    assert L._same(row(P, "a"), row(P, "a", "b", "c"))
+    assert not L._same(row(P, "a"), row(P, "b", "c"))
+    assert not L._same(row(P, "a", "x"), row(P, "a", "b", "c"))  # one shared of several is not enough
+    assert not L._same(row("duplicated_logic", "a"), row("duplicated_logic", "a", "b"))  # unchanged
+
+
 def test_names_include_nested_and_conditional_definitions():
     code = "if True:\n    def f():\n        def g():\n            pass\nclass C:\n    class D:\n        def m(self): pass\n"
     assert {"f", "f.g", "C", "C.D", "C.D.m", L.MODULE} == L._names(code)
@@ -201,7 +230,7 @@ def test_labels_saved_by_a_spreadsheet_are_read(env):
     env.make()
     review_all(env.out)
     (env.out / "labels.csv").write_bytes(
-        b"\xef\xbb\xbfitem,smell,target,label,notes\r\nitem_01,primitive_obsession,pkg/b.py::tax,smell,\r\n,,,,\r\n")
+        b"\xef\xbb\xbfitem,smell,target,label,notes\r\nitem_01,primitive_obsession,pkg/b.py::tax,smell,money: x\r\n,,,,\r\n")
     assert len(L.read_labels(env.out)) == 1
 
 
