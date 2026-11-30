@@ -128,13 +128,13 @@ def _excerpt(p: Prediction, files: dict[str, str], max_lines: int = 40) -> str:
 
 
 def write_review_csv(res: dict, files: dict[str, str], preds: list[Prediction], path: Path) -> None:
-    """One row per candidate: code, SLM verdict and evidence, plus empty columns for a human."""
+    """One row per candidate: code, SLM verdict and evidence, plus empty columns for a label and notes."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["id", "smell", "file", "target", "source", "gate_reason", "slm_confirmed", "slm_severity",
-                    "slm_evidence", "slm_fix", "code", "human_label (smell/not/unsure)", "human_notes"])
+                    "slm_evidence", "slm_fix", "code", "label (smell/not/unsure)", "notes"])
         for i, (p, row) in enumerate(zip(preds, res["predictions"]), 1):
             f = (p.slm.get("findings") or [{}])[0]
             w.writerow([i, p.smell, p.file, p.target, p.source, p.reason, row.get("confirmed"),

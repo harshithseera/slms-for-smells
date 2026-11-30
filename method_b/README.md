@@ -70,7 +70,7 @@ smells scan data/mock_codebase/gymdesk --labels data/mock_codebase/labels.yaml -
 | `--labels FILE` | score against a ground-truth file (format in section 7) |
 | `--include DIR …` | only scan these subfolders. Tests (`tests/`, `unit_tests/`, `test_*.py`, `conftest.py`) are always skipped |
 | `--max-per-smell N` | randomly sample at most N candidates per smell (`--seed` for reproducibility) |
-| `--review-csv FILE` | one row per candidate: code, SLM verdict, evidence, fix, and empty columns for a human label |
+| `--review-csv FILE` | one row per candidate: code, SLM verdict, evidence, fix, and empty columns for a label |
 | `--temperature T` | override the judge's temperature (default 0, which gave the best precision/recall) |
 | `--static-only` | gates and rules only, no SLM |
 

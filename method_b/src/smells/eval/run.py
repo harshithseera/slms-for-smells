@@ -335,7 +335,7 @@ def main(argv: list[str] | None = None) -> None:
     stp = sub.add_parser("stats", help="collect report-ready statistics from all results into one Markdown file")
     stp.add_argument("--out", default=None)
     stp.set_defaults(fn=cmd_stats)
-    lb = sub.add_parser("label", help="blind human labelling of all the code in a run set")
+    lb = sub.add_parser("label", help="blind labelling of all the code in a run set")
     lsub = lb.add_subparsers(dest="action", required=True)
     lm = lsub.add_parser("make", help="create a blind label packet from a run set")
     lm.add_argument("set_dir", help="e.g. results/runs/part1a")

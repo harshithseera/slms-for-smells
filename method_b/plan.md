@@ -6,7 +6,7 @@ findings to guide fixes, and measure the effect on quality, correctness and cost
 The work has two parts. A rule fixed in advance decides whether Part 1b or Part 2 is run.
 
 ```
-Part 1a: specs -> Gemini (baseline only) -> tests + human labels
+Part 1a: specs -> Gemini (baseline only) -> tests + labels
                               |
                     enough real smells?
                      |                |
@@ -48,7 +48,7 @@ during generation                     |
   either for main results.
 - **Main projects:** `shop_orders` and `event_scheduler`. Don't tune on them.
 - **Hidden content:** models never see hidden tests, test results, reference code or
-  human labels.
+  labels.
 - **Standalone study:** this plan doesn't compare Method B with other methods in the
   project. Design smells and temporal smells are out of scope.
 
@@ -59,7 +59,7 @@ during generation                     |
 - [x] gymdesk detection, current skill files: precision 0.88, recall 0.93
 - [x] One-pass repair experiments on gymdesk, HTTPie and MkDocs
 - [x] Code for `baseline`, `in_loop` and `in_loop_static` generation
-- [x] Unit tests pass (134, using fake models)
+- [x] Unit tests pass (138, using fake models)
 - [ ] Usable generation results (the saved run folders contain no files)
 - [x] Part 1a tools
 - [ ] Part 1a results
@@ -100,13 +100,14 @@ Use fake models for this phase.
       strings, so count numbers separately
 - [x] Report pylint failures as errors, never as zero smells
 - [x] Keep the existing pylint, maintainability and import-cycle checks. Pylint covers
-      only part of the smell set, so human labels are the main smell measure
+      only part of the smell set, so the labels are the main smell measure
 
-### Human labels
+### Labels
 - [x] Create label sheets that cover **all the code**, not only gate candidates. Include
       the smell definitions and enough context to judge cross-file smells
 - [x] Count one smell at one target as one instance. Count each related group of
-      duplicates or data clumps once
+      duplicates or data clumps once. Count primitive obsession once per concept (such
+      as money) in each run's code, listing every affected function in one row
 - [x] Allow smell, not a smell and borderline labels. Leave borderline cases out of the
       main counts and report them separately
 - [x] Hide run details and model verdicts. Shuffle the runs, and keep the key separate
@@ -137,13 +138,14 @@ The input is a PRD, UML class and sequence diagrams, and an architecture documen
 
 - [ ] Review the main projects' designs and hidden tests before generating their code.
       Every tested behaviour must be in the design documents
-- [ ] Pilot baseline generation, testing and labelling on the dev project:
+- [x] Pilot baseline generation, testing and labelling on the dev project:
   ```bash
-  smells run --mode baseline --project library_system --config configs/dev.yaml
+  smells run --mode baseline --project library_system --set pilot --config configs/dev.yaml
+  smells label make results/runs/pilot --out results/labels/pilot --config configs/dev.yaml
   ```
-- [ ] Check that the summary matches the logs and generated files. Fix pipeline
+- [x] Check that the summary matches the logs and generated files. Fix pipeline
       problems using the dev project only
-- [ ] Fill in `configs/benchmark.yaml` from the working dev config:
+- [x] Fill in `configs/benchmark.yaml` from the working dev config:
   - Gemini model, base URL and `api_key_env: GEMINI_API_KEY`
   - `seed: null` for Gemini, which rejects the `seed` field
   - `max_tokens: 16384` and `reasoning_effort: low`, unless the pilot shows a problem
@@ -192,9 +194,13 @@ There are **enough smells** if both conditions hold across the three repeats:
 - **No:** report the Part 1a results, skip Part 1b and run Part 2.
 
 These cutoffs are practical choices, not statistical thresholds. With fewer than 10 smells,
-one smell changes the total by more than 10%. Use only human-confirmed smells in baseline
+one smell changes the total by more than 10%. Use only labelled smells in baseline
 code, never SLM performance, to make the decision. Don't change the rule after seeing
 the results.
+
+The `shop_orders` PRD requires float money and rounding at several steps. Counting repeated
+money rounding as one smell per run stops it from deciding the result on its own. If it's
+found, report that the design contributed to it.
 
 If there are too few smells, the finding is limited to **this model and these small,
 well-specified projects**. It doesn't show that LLM-generated code has few smells in general.
@@ -240,9 +246,12 @@ well-specified projects**. It doesn't show that LLM-generated code has few smell
       the mode order between repeats
 - [ ] Blind-label all the final code from at least the first complete repeat
 - [ ] Use the labelled baseline code from Part 1a to measure:
-  - **gates:** recall against all human-labelled smells of the six judged types
+  - **gates:** recall against all labelled smells of the six judged types
   - **judge:** precision and recall among gate candidates
   - **combined:** precision and recall for the gates and judge together
+
+  The judge reports primitive obsession per function. Group its findings by concept
+  before comparing them with the labels
 
 The planning estimate is up to 200 Gemini calls per repeat before extra retries or prompts.
 Update it after the pilot.
@@ -268,11 +277,11 @@ starting code, but they aren't part of the repair input.
       sets where they fit naturally
 - [ ] Add clean lookalikes that meet a gate's conditions but aren't smells. Vary
       locations and difficulty, and don't leave comments or names that reveal the answers
-- [ ] Write the smells by hand or with a model other than the repair model. Have a person
-      check them, and record how they were made
+- [ ] Write the smells by hand or with a model other than the repair model. Check
+      them, and record how they were made
 - [ ] Don't add or remove smells based on what a detector or repair method finds
 - [ ] Check that every hidden test still passes
-- [ ] Have a person review all the code and label the added smells, lookalikes and
+- [ ] Review all the code and label the added smells, lookalikes and
       smells that were already there. Report existing and added smells separately
 - [ ] Save each set in a uniquely named folder with its tests, and keep its labels
       outside the folder. Check that test files are left out of scans and repair prompts.
@@ -370,14 +379,14 @@ per day, so leave room for retries.
 | Changes | Lines changed, rollbacks and clean lookalikes changed unnecessarily |
 
 Compare final quality with total cost, alongside test results. Treat automated smell
-checks after each round as a rough guide. Show human-confirmed progress by round only
+checks after each round as a rough guide. Show labelled progress by round only
 if those versions are also labelled.
 
 **Cost per net smell fixed** = total cost ÷ (original smells fully fixed − new smells)
 
 - Don't count partly fixed smells as fixed
 - Calculate this separately for Gemini tokens, SLM time and total repair time
-- Use only runs with human-labelled final code. For each starting set and method, divide
+- Use only runs with labelled final code. For each starting set and method, divide
   the total cost of those runs by their total net smells fixed
 - If the net number is zero or negative, report "no net improvement" instead of a ratio
 - Always show total costs, smell counts and test results alongside the ratio
@@ -392,7 +401,7 @@ if those versions are also labelled.
 - [ ] Report smell counts and code size alongside smells per KLOC. Don't add overlapping
       counts from different tools together
 - [ ] Keep Gemini and SLM costs separate: their tokens don't have equal cost
-- [ ] Report results based on human labels only for the repeats that were labelled
+- [ ] Report results based on labels only for the repeats that were labelled
 - [ ] Don't treat a finding that is no longer flagged as fixed without checking it
 - [ ] Show examples of successful and failed fixes, false positives and broken behaviour
 - [ ] Report mixed, negative and null results. Two projects are too few for broad claims.
@@ -441,10 +450,10 @@ LLM-generated starting sets and don't measure iterative repair.
   - Method B is evaluated on its own, without the proposed comparison between methods
   - Custom projects replace DevBench, where 6 of 10 Python projects have only one file.
     The report draft currently promises DevBench
-  - Pylint and human labels replace PyExamine/DPy
+  - Pylint and labels replace PyExamine/DPy
   - If Part 2 was run, iterative repair replaces the main generation-feedback experiment
   - Temporal smells are out of scope, and energy isn't measured
-- [ ] State the limits: two main projects, AI-assisted designs and tests, human judgement in
+- [ ] State the limits: two main projects, AI-assisted designs and tests, judgement in
       labels, artificial smells in Part 2, variable Gemini output and laptop timing
 - [ ] Update `docs/ai_usage.md` with AI use and how the outputs were checked
 - [ ] Save the frozen configs, code, starting sets, summaries, logs, labels and tables.
@@ -543,7 +552,7 @@ Use labelled runs only. Enter "no net improvement" when the net number is zero o
 Use the labelled Part 1a code for Part 1b, or the round-0 starting sets for Part 2. Measure
 gate recall against all labelled smells of the six judged types. Measure judge precision
 and recall among gate candidates. Report any `llm_only` detector results in a separate
-table with the same labels.
+table with the same labels. Group primitive obsession findings by concept first.
 
 | Smell | Labelled smells | Gate recall | Judge precision | Judge recall | Combined precision | Combined recall |
 |---|---|---|---|---|---|---|

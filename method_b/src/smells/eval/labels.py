@@ -1,4 +1,4 @@
-"""Blind human labelling of all the code from a run set.
+"""Blind labelling of all the code from a run set.
 
 make   copies the generated code of every selected run into numbered items, in random order:
          <out>/INSTRUCTIONS.md       rules and smell definitions
@@ -38,6 +38,8 @@ LABEL_COLS = ["item", "smell", "target", "label", "notes"]
 REVIEW_COLS = ["item", "file", "reviewed"]
 SIZE_COLS = ["file", "function", "lines", "complexity", "parameters"]
 LIMITS = ("long_method_loc", "long_method_cc", "long_parameter_list")
+PER_CONCEPT = "primitive_obsession"  # one row per concept and item, listing every function affected
+GROUPED = (*MULTI_TARGET, PER_CONCEPT)  # labels only: the judge still reports this smell per function
 MODULE = "<module>"  # target for code outside any function or class
 
 INSTRUCTIONS = """# Labelling instructions
@@ -60,7 +62,9 @@ detector or ask a model. Don't edit the code.
 
 **Counting:** one smell at one function, method or class is one row, however many lines it
 affects. One group of duplicates or one data clump is also one row, listing all its members.
-One target can have several different smells. Judge only the smells below, and ignore bugs,
+`primitive_obsession` is one row **per concept in each item** (such as money or email), listing
+every affected function. Start its `notes` with the concept and a colon, for example
+`money: rounding repeated`. One target can have several different smells. Judge only the smells below, and ignore bugs,
 style and naming.
 
 If you are the second labeller, work alone and don't look at the first person's labels.
@@ -71,6 +75,14 @@ parameters (not counting `self` or `cls`). A listed size doesn't mean that there
   meet its definition. For nested functions, label the outer function if it meets the limit.
 - `long_parameter_list` needs **more than {long_parameter_list} parameters**, and must also meet its definition.
   It isn't a smell if `design.md` fixes that parameter list.
+
+**Design choices:**
+- `primitive_obsession`: if `design.md` requires a raw type (such as `float` for money), it can
+  still be a smell when the code repeats that concept's rules instead of sharing a helper. Add
+  `required type` to the notes.
+- `message_chains`: calling a method on a collaborator that `design.md` makes public isn't a
+  smell, for example `service.catalog.get(isbn)`. Going further, into that collaborator's
+  internals, can be.
 
 # Smell definitions
 
@@ -246,7 +258,7 @@ def read_labels(packet: Path, source: str = "labels.csv") -> list[dict]:
             problems.append("target is empty")
         elif len(set(targets)) != len(targets):
             problems.append("the same target is listed twice")
-        elif len(targets) > 1 and r["smell"] not in MULTI_TARGET:
+        elif len(targets) > 1 and r["smell"] not in GROUPED:
             problems.append(f"{r['smell']} takes one target per row")
         elif r["smell"] == "data_clumps" and len(targets) < 2:
             problems.append("data_clumps needs at least two targets")
@@ -261,9 +273,17 @@ def read_labels(packet: Path, source: str = "labels.csv") -> list[dict]:
             elif (names is not None and r["label"] == "smell"
                   and (problem := _size_problem(r["smell"], t, sizes[r["item"]], limits))):
                 problems.append(problem)
-        ident = (r["item"], r["smell"], frozenset(targets))
+        if r["smell"] == PER_CONCEPT and r["label"] in ("smell", "borderline"):
+            concept, colon, _ = r["notes"].partition(":")
+            concept = " ".join(concept.lower().split())
+            if not (colon and concept):
+                problems.append("notes must start with the concept, such as 'money: rounding repeated'")
+            ident, repeated = (r["item"], PER_CONCEPT, concept), f"{concept!r} already has a row in {r['item']}"
+        else:
+            ident = (r["item"], r["smell"], frozenset(targets))
+            repeated = "this smell and target already have a row"
         if not problems and ident in seen:
-            problems.append("this smell and target already have a row")
+            problems.append(repeated)
         seen.add(ident)
         errors += [f"{where}: {p}" for p in problems]
         out.append({"item": r["item"], "smell": r["smell"], "targets": frozenset(targets),
@@ -284,8 +304,10 @@ def _save_original(packet: Path) -> None:
 def _same(a: dict, b: dict) -> bool:
     if (a["item"], a["smell"]) != (b["item"], b["smell"]):
         return False
-    # people may list different members of one group: two shared members is the same group
-    return a["targets"] == b["targets"] or len(a["targets"] & b["targets"]) >= 2
+    # people may list different members of one group: two shared members is the same group.
+    # One is enough for a concept if either person listed only one function.
+    need = min(2, len(a["targets"]), len(b["targets"])) if a["smell"] == PER_CONCEPT else 2
+    return a["targets"] == b["targets"] or len(a["targets"] & b["targets"]) >= need
 
 
 def agree(first: Path, second: Path) -> dict:

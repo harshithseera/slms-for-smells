@@ -1,5 +1,5 @@
 # FROZEN benchmark configuration. Reported numbers come only from this file.
-# Status: NOT YET FROZEN (Phase 2). Fill the TODOs, then tag the commit
+# Status: NOT YET FROZEN (Phase 2). Set `frozen: true`, then tag the commit
 # (e.g. `git tag bench-v1`) before collecting any reported numbers.
 # Record the API run date of every run in the run log (done automatically).
 
@@ -7,24 +7,28 @@ frozen: false
 
 models:
   codegen:
-    base_url: TODO            # API endpoint of the chosen code-gen LLM
-    model: TODO               # exact versioned model id
-    api_key_env: TODO
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai   # Google AI Studio
+    model: gemini-3.5-flash-lite
+    api_key_env: GEMINI_API_KEY   # the key itself is in .env
     temperature: 0
-    seed: 42
-    max_tokens: 4096
+    seed: null                # Gemini's OpenAI endpoint rejects "seed"; null = not sent
+    max_tokens: 16384
     use_tools: true
     timeout_s: 600
+    extra_body:
+      reasoning_effort: low
   judge_code:
     base_url: http://localhost:11434/v1
-    model: TODO               # exact Ollama tag + digest, e.g. qwen2.5-coder:7b@sha256:...
-    quantization: TODO        # e.g. q4_K_M
+    model: qwen2.5-coder:7b
+    # Recorded, not sent to Ollama. Compare with the ID in `ollama list` before the freeze.
+    digest: sha256:dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364
+    quantization: Q4_K_M
     api_key_env: null
     temperature: 0
     seed: 42
     max_tokens: 1024
     json_mode: false         # Ollama's forced-JSON mode makes small models answer {"findings": []} every time
-    timeout_s: 300
+    timeout_s: 600            # as in the dev config; 7B is slow on an M2 Air
 
 in_loop:
   max_fix_rounds: 2

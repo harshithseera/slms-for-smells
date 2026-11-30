@@ -1,6 +1,6 @@
 """Code-quality metrics on the final generated files, independent of the SLM judges.
 
-Pylint covers only part of the smell set; human labels are the main smell measure.
+Pylint covers only part of the smell set; the labels are the main smell measure.
 
 Phase 2: pylint's design/refactoring checkers (its own implementation and default
 thresholds, unrelated to our monitor) + radon maintainability index.
