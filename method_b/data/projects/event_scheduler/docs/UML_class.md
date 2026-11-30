@@ -1,5 +1,8 @@
 # UML class
 
+`Availability` and `Export` stand for the module-level functions in
+`scheduler/availability.py` and `scheduler/export.py`; they are not classes.
+
 ```mermaid
 classDiagram
     class SchedulerError {

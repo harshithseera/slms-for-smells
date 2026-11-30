@@ -30,7 +30,8 @@ time zones or system clock (callers always pass explicit `datetime`/`date` value
 - `shares_attendee(other)` → True if at least one attendee is in both events.
 
 ### 4.3 Recurrence (`scheduler/recurrence.py`)
-`RecurrenceRule(frequency, interval=1, count=None, until=None)`:
+`RecurrenceRule(frequency, interval=1, count=None, until=None)`. Invalid arguments raise
+`ValueError` when the rule is created:
 - `frequency` is `"daily"`, `"weekly"` or `"weekdays"`; anything else → `ValueError`.
 - `interval` (≥ 1, else `ValueError`) applies to `daily` (every N days) and `weekly`
   (every N weeks). For `weekdays`, `interval` must be 1 (else `ValueError`).

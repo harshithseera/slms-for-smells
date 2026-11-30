@@ -74,7 +74,7 @@ during generation                     |
 Run all commands from `method_b/` with the virtualenv active.
 
 - [x] Check that the Gemini key loads from `.env` (no API request made)
-- [ ] Start Ollama with `OLLAMA_CONTEXT_LENGTH=8192 ollama serve`
+- [ ] Start Ollama with `OLLAMA_CONTEXT_LENGTH=16384 ollama serve`
 - [ ] Run `smells check --config configs/dev.yaml`. It calls both models. Its context
       probe is deliberately oversized, so compare any failure with real prompt sizes
 - [ ] Run `smells reference --project library_system shop_orders event_scheduler`.
@@ -136,7 +136,7 @@ The input is a PRD, UML class and sequence diagrams, and an architecture documen
 
 ## Phase 2: pilot and freeze Part 1a
 
-- [ ] Review the main projects' designs and hidden tests before generating their code.
+- [x] Review the main projects' designs and hidden tests before generating their code.
       Every tested behaviour must be in the design documents
 - [x] Pilot baseline generation, testing and labelling on the dev project:
   ```bash
@@ -150,9 +150,9 @@ The input is a PRD, UML class and sequence diagrams, and an architecture documen
   - `seed: null` for Gemini, which rejects the `seed` field
   - `max_tokens: 16384` and `reasoning_effort: low`, unless the pilot shows a problem
   - `qwen2.5-coder:7b`, its exact Ollama digest and quantisation, and `json_mode: false`
-- [ ] Record the prompt, gate and skill versions, and set `frozen: true`
-- [ ] Freeze the labelling instructions and decision rule below
-- [ ] Commit and tag the frozen version
+- [x] Record the prompt, gate and skill versions, and set `frozen: true`
+- [x] Freeze the labelling instructions and decision rule below
+- [x] Commit and tag the frozen version
 
 If a later bug affects results, fix it, tag a new version and rerun everything affected.
 

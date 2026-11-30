@@ -1,9 +1,24 @@
 # FROZEN benchmark configuration. Reported numbers come only from this file.
-# Status: NOT YET FROZEN (Phase 2). Set `frozen: true`, then tag the commit
-# (e.g. `git tag bench-v1`) before collecting any reported numbers.
+# Status: FROZEN for Part 1a, tag method-b-v1. Any change needs a new tag, and everything it
+# affects must be rerun.
 # Record the API run date of every run in the run log (done automatically).
 
-frozen: false
+frozen: true
+
+# Versions at the freeze. The hashes are the ones saved in each run set's set.json:
+# core = gates, rules, judge prompts and skill files; generation = generation prompts and code.
+versions:
+  core: 1017b87a569e750a
+  generation: 77df68e25c860d10
+  skills:
+    duplicated_logic: 2
+    long_method: 2
+    long_parameter_list: 2
+    magic_numbers: 1
+    primitive_obsession: 1
+    data_clumps: 2
+    message_chains: 1
+    flag_argument: 2
 
 models:
   codegen:
@@ -23,6 +38,7 @@ models:
     # Recorded, not sent to Ollama. Compare with the ID in `ollama list` before the freeze.
     digest: sha256:dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364
     quantization: Q4_K_M
+    context_length: 16384     # recorded, not sent: set by OLLAMA_CONTEXT_LENGTH when starting Ollama
     api_key_env: null
     temperature: 0
     seed: 42

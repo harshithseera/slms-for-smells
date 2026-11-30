@@ -177,7 +177,7 @@ def _check_judge_context(cfg: dict, get) -> bool:
     exceeds its context window, i.e. the skill rules. Detect that from the token count."""
     from smells.core.skills import skill_for
 
-    filler = "\n".join(f"    def m{i}(self, x):\n        return self.v{i} + x" for i in range(400))  # ~4.5k tokens: a judge prompt with a large class
+    filler = "\n".join(f"    def m{i}(self, x):\n        return self.v{i} + x" for i in range(400))  # ~8.4k Qwen tokens in all: over an 8192 window, under 16384
     prompt = (skill_for("duplicated_logic").prompt_text() + "\n\n## Your task\nCode:\n```python\nclass Big:\n"
               + filler + '\n```\nReply {"findings": []}.')
     expected = len(prompt) // 4  # rough chars-per-token estimate
@@ -192,7 +192,7 @@ def _check_judge_context(cfg: dict, get) -> bool:
         return True
     if r.tokens_in < 0.75 * expected:
         print(f"FAIL judge context: ~{expected} prompt tokens sent, {r.tokens_in} processed -> prompts are "
-              "truncated. Raise the context window (Ollama: OLLAMA_CONTEXT_LENGTH=8192 when starting the server).")
+              "truncated. Raise the context window (Ollama: OLLAMA_CONTEXT_LENGTH=16384 when starting the server).")
         return False
     print(f"ok   judge context: {r.tokens_in} prompt tokens processed (~{expected} sent), no truncation")
     return True

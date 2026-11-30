@@ -12,7 +12,7 @@ def test_stock_operations(inventory):
     assert inventory.stock("PEN") == 40
     inventory.release("PEN", 3)
     assert inventory.stock("PEN") == 43
-    assert inventory.get("PEN") is PEN
+    assert inventory.get("PEN") == PEN
 
 
 def test_errors(inventory):

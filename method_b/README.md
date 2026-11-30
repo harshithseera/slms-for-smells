@@ -32,7 +32,7 @@ uv pip install -e 'method_b[dev]'
 cd method_b
 cp configs/dev.example.yaml configs/dev.yaml      # models: codegen (API) + judge_code (Ollama)
 cp .env.example .env                              # add GEMINI_API_KEY
-OLLAMA_CONTEXT_LENGTH=8192 ollama serve           # in another terminal
+OLLAMA_CONTEXT_LENGTH=16384 ollama serve           # in another terminal
 ollama pull qwen2.5-coder:7b
 smells check --config configs/dev.yaml            # codegen tool call, judge JSON, judge context
 pytest
@@ -41,7 +41,7 @@ pytest
 ## Usage guide
 
 Run every command from `method_b/` with the virtualenv active. Keep Ollama running in a
-second terminal (`OLLAMA_CONTEXT_LENGTH=8192 ollama serve`) for anything that calls the SLM.
+second terminal (`OLLAMA_CONTEXT_LENGTH=16384 ollama serve`) for anything that calls the SLM.
 Commands with `--static-only` need no models at all.
 
 ### 0. Check the models
@@ -235,7 +235,7 @@ numbers you report.
 ### 9. Troubleshooting
 | symptom | fix |
 |---|---|
-| `Connection refused` for the judge | start Ollama: `OLLAMA_CONTEXT_LENGTH=8192 ollama serve` |
+| `Connection refused` for the judge | start Ollama: `OLLAMA_CONTEXT_LENGTH=16384 ollama serve` |
 | Gemini `400 … Unknown name "seed"` | set `seed: null` under `models.codegen` |
 | Gemini `429` rate limits | retried with backoff, honouring `Retry-After`. If the quota has run out, `smells run` stops: use `--set` and run the same command again later |
 | judge always says `{"findings": []}` | `json_mode` is on: set `models.judge_code.json_mode: false` |
