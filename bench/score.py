@@ -142,7 +142,11 @@ def _vertex_judge_once(prompt: str, model: str) -> dict:
     r = _vertex_client().models.generate_content(
         model=model,
         contents=prompt,
-        config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=8192),
+        config=types.GenerateContentConfig(
+            temperature=0.0,
+            max_output_tokens=16384,
+            thinking_config=types.ThinkingConfig(thinking_level="LOW"),
+        ),
     )
     txt = r.text or ""
     obj = parse_instances(txt)

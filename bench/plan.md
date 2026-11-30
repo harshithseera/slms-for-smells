@@ -106,79 +106,76 @@ Each completed condition (`code/` directory, excluding test scaffolds) is scored
 3. **Scoring Phase:**
    - **Claude Sonnet (`claude-sonnet-5-5`):** Scored **388 / 600** conditions (`300/300` `nim`, `88/300` `vertex`) before hitting the Claude CLI 5-hour usage limit.
    - **NVIDIA NIM fallback tests:** `z-ai/glm-5.3-flash` timed out (>136s with 0 streaming bytes); DeepSeek was unavailable on the NIM key (`[]`); `mistralai/mistral-large-4-1t-a52b` timed out on full codebases (541s); `minimaxai/minimax-m3.1-flash` (`enable_thinking: false`) worked in 15.6s and scored **23** more `vertex` runs (`411/600` total) before hitting NIM upstream `429 Too Many Requests`.
-   - **Vertex AI `gemini-4-hydrogen`:** Verified on Ada (`2.1s` latency). Updated `bench/score.py` with `--judge-provider vertex --judge-model gemini-4-hydrogen --judge-key judge_hydrogen --claude-first --judge-only` and launched `judge-hydrogen` on Ada (evaluating the 388 Claude-scored runs first, preserving Claude's `judge` field for comparison).
+   - **Vertex AI `gemini-4-hydrogen`:** Verified on Ada (`1.9s` latency with `thinking_level="LOW"`, `max_output_tokens=16384`). Updated `bench/score.py` with `--judge-provider vertex --judge-model gemini-4-hydrogen --judge-key judge_hydrogen --claude-first --judge-only` and ran `judge-hydrogen` on Ada to completion (**600 / 600** codebases + **10 / 10** diagrams).
+   - **Local final scoring:** Synced `score.json` files back from Ada and ran `bench/score.py --runs-dir runs --no-judge` locally, producing **600 / 600** complete rows in `bench/runs/scores.csv`.
 
 ---
 
-## 6. Interim Results (388 Claude-Scored Conditions)
+## 6. Complete 600-Run Results (`gemini-4-hydrogen` Judge)
 
-> **Caveat:** These numbers reflect the **388 Claude-scored conditions** (`nim`: 300/300, `vertex`: 88/300 — mostly repeat 1). Because 77% of scored runs are `nim`, overall averages are skewed toward Nemotron.
+### 6.1 Data Coverage
 
-### 6.1 Data Coverage (at 388-run snapshot)
-
-| Writer | Repeat 1 | Repeat 2 | Repeat 3 | Scored | Generated |
-|---|---|---|---|---|---|
-| `nim` (`nvidia/nemotron-3.5-lightning-30b-a3b`) | 100 | 100 | 100 | **300** | 300 |
-| `vertex` (`gemini-3.5-flash-lite`) | 81 | 7 | 0 | **88** | 300 |
-| **Total** | **181** | **107** | **100** | **388** | **600** |
-
-### 6.2 Per-Condition Averages (All 388 Conditions)
-
-| Condition | N | PassRate | Judge (All) | Judge (Med+High) | PyExamine | Rules A | Rules B | LOC |
-|---|---|---|---|---|---|---|---|---|
-| `baseline` | 39 | 0.360 | 15.9 | 6.3 | 12.7 | 13.7 | 10.0 | 299 |
-| `nudge` | 38 | 0.348 | 15.6 | 6.1 | 13.0 | 12.8 | 9.9 | 324 |
-| `A` | 40 | 0.347 | 14.9 | 6.2 | 13.8 | 13.4 | 10.2 | 299 |
-| `llm_dad` | 39 | 0.299 | 14.9 | 6.0 | 15.0 | 13.3 | 10.5 | 313 |
-| `rules_dad` | 38 | 0.309 | 14.9 | 5.8 | 13.2 | 13.3 | 10.6 | 292 |
-| `B` | 39 | 0.342 | 16.2 | 6.0 | 13.1 | 11.7 | 8.7 | 320 |
-| `llm_review` | 39 | 0.371 | 16.5 | 6.2 | 13.5 | 10.5 | 9.8 | 322 |
-| `rules_repair` | 37 | 0.292 | 15.9 | 6.3 | 12.9 | 10.2 | 6.2 | 326 |
-| `AB` | 40 | 0.362 | 15.2 | 5.8 | 14.1 | 11.7 | 8.5 | 322 |
-| `ABi` | 39 | 0.364 | 15.6 | 5.7 | 13.9 | 11.5 | 8.8 | 328 |
-
-### 6.3 Per-Writer Breakdown
-
-| Condition | `nim` N | `nim` PassRate | `nim` Judge (All / MH) | `vertex` N | `vertex` PassRate | `vertex` Judge (All / MH) |
-|---|---|---|---|---|---|---|
-| `baseline` | 30 | 0.226 | 15.6 / 6.3 | 9 | 0.806 | 16.9 / 6.3 |
-| `nudge` | 30 | 0.242 | 15.1 / 6.1 | 8 | 0.743 | 17.2 / 6.0 |
-| `A` | 30 | 0.259 | 14.6 / 6.2 | 10 | 0.614 | 15.7 / 6.2 |
-| `llm_dad` | 30 | 0.179 | 14.6 / 5.8 | 9 | 0.698 | 16.0 / 6.6 |
-| `rules_dad` | 30 | 0.234 | 14.9 / 5.9 | 8 | 0.593 | 15.0 / 5.4 |
-| `B` | 30 | 0.231 | 15.9 / 5.9 | 9 | 0.712 | 17.1 / 6.4 |
-| `llm_review` | 30 | 0.247 | 16.5 / 6.3 | 9 | 0.784 | 16.4 / 5.9 |
-| `rules_repair` | 30 | 0.197 | 16.1 / 6.3 | 7 | 0.699 | 14.9 / 6.6 |
-| `AB` | 30 | 0.218 | 15.2 / 5.7 | 10 | 0.794 | 15.3 / 6.3 |
-| `ABi` | 30 | 0.243 | 15.3 / 5.7 | 9 | 0.766 | 16.7 / 5.8 |
-
-### 6.4 Paired Differences vs Baseline (Per-Project Means Averaged)
-
-*Negative ΔJudge = fewer smells (better). Positive ΔPassRate = higher test pass rate (better).*
-
-| Condition | N (writer-project pairs) | ΔJudge (All) | ΔJudge (Med+High) | ΔPassRate |
+| Writer | Repeat 1 | Repeat 2 | Repeat 3 | Total Scored |
 |---|---|---|---|---|
-| `nudge` | 18 | +0.02 | −0.18 | −0.009 |
-| `A` | 18 | −0.54 | +0.20 | −0.098 |
-| `llm_dad` | 18 | −1.08 | −0.19 | −0.080 |
-| `rules_dad` | 18 | −1.09 | −0.55 | −0.080 |
-| `B` | 18 | +0.24 | −0.16 | −0.045 |
-| `llm_review` | 18 | +0.34 | −0.19 | +0.000 |
-| `rules_repair` | 17 | +0.08 | +0.46 | −0.052 |
-| `AB` | 18 | −0.46 | −0.12 | −0.010 |
-| `ABi` | 17 | +0.49 | −0.18 | −0.024 |
+| `nim` (`nvidia/nemotron-3.5-lightning-30b-a3b`) | 100 | 100 | 100 | **300** |
+| `vertex` (`gemini-3.5-flash-lite`) | 100 | 100 | 100 | **300** |
+| **Total** | **200** | **200** | **200** | **600** |
 
-### 6.5 Judge Severity & Top Smells (All 388 Conditions)
+- **Judge comparison (N=388 overlapping runs):** Claude Sonnet averaged `15.55` smells/codebase; Gemini 4 Hydrogen averaged `7.24` smells/codebase (more selective).
+- **Hydrogen self-consistency (N=52 rejudged runs):** Mean Jaccard overlap `0.696` (vs `0.54` for Claude Sonnet in repeat 1).
 
-- **Top Smells:** `duplicated_logic` (1,565), `magic_numbers` (812), `primitive_obsession` (606), `data_clumps` (520), `long_method` (507), `message_chains` (417), `flag_argument` (380), `data_class` (337), `cyclic_dependency` (308), `long_parameter_list` (273), `god_class` (145), `hub_like_modularization` (97), `deep_hierarchy` (34), `wide_hierarchy` (33).
-- **Per-Project Baseline PassRate / Smells:** `event_scheduler` (0.898 / 15.5), `particle-swarm-optimization` (0.867 / 5.3), `clinic_scheduling` (0.484 / 20.8), `fleet_dispatch` (0.294 / 20.2), `course_portal` (0.287 / 19.5), `expense_ledger` (0.263 / 17.8), `shop_orders` (0.250 / 16.0), `readtime` (0.167 / 8.7), `warehouse_ops` (0.100 / 20.8), `hone` (0.036 / 8.5).
+### 6.2 Per-Condition Averages (All 600 Runs)
 
-### 6.6 Key Interim Takeaways
-1. **Pre-generation advice** (`A`, `llm_dad`, `rules_dad`) reduces total judge-detected smells (~0.5–1.1 fewer smells) at the cost of hidden-test pass rate (−8% to −10%).
-2. **Post-generation repair** (`B`, `llm_review`, `rules_repair`) lowers rule-based counts (`rules_b`: 10.0 → 6.2–8.7; `rules_a`: 13.7 → 10.2–11.7), but does not reduce total judge-detected smells (+0.08 to +0.34).
-3. **Stacked `AB`** achieves a modest smell reduction (−0.46) with minimal correctness loss (−1.0%).
-4. **`nudge`** has no meaningful effect on smells (+0.02) or pass rate (−0.009).
-5. **Writer gap:** `vertex` (Gemini) passes 80.6% of baseline tests vs `nim` (Nemotron) at 22.6%, while both produce similar smell counts (16.9 vs 15.6).
+| Condition | N | PassRate | Hyd (All) | Hyd (Med+High) | PyExamine | Rules A | Rules B | LOC |
+|---|---|---|---|---|---|---|---|---|
+| `baseline` | 60 | 0.449 | 6.6 | 4.0 | 12.1 | 13.9 | 9.8 | 281 |
+| `nudge` | 60 | 0.483 | 6.1 | 3.8 | 12.2 | 13.1 | 9.7 | 296 |
+| `A` | 60 | 0.433 | 6.0 | 4.1 | 12.9 | 13.7 | 9.8 | 285 |
+| `llm_dad` | 60 | 0.429 | 6.3 | 4.1 | 13.7 | 13.8 | 10.0 | 290 |
+| `rules_dad` | 60 | 0.459 | 6.5 | 3.9 | 12.6 | 14.0 | 10.2 | 278 |
+| `B` | 60 | 0.450 | 6.5 | 3.7 | 12.4 | 11.8 | 8.3 | 302 |
+| `llm_review` | 60 | 0.453 | 6.3 | 3.5 | 12.6 | 10.7 | 9.1 | 299 |
+| `rules_repair` | 60 | 0.389 | 6.5 | 3.9 | 12.7 | 10.4 | 5.9 | 314 |
+| `AB` | 60 | 0.476 | 6.1 | 3.7 | 13.2 | 12.2 | 8.4 | 307 |
+| `ABi` | 60 | 0.481 | 6.5 | 4.0 | 13.5 | 11.8 | 8.5 | 317 |
+
+### 6.3 Per-Writer Breakdown (`vertex` N=300, `nim` N=300)
+
+| Condition | `vertex` PassRate | `vertex` Hyd (All / MH) | `vertex` Rules A / B | `nim` PassRate | `nim` Hyd (All / MH) | `nim` Rules A / B |
+|---|---|---|---|---|---|---|
+| `baseline` | 0.673 | 5.5 / 3.2 | 15.1 / 10.1 | 0.226 | 7.6 / 4.8 | 12.8 / 9.4 |
+| `nudge` | 0.723 | 4.6 / 2.7 | 13.8 / 9.9 | 0.242 | 7.6 / 4.9 | 12.4 / 9.4 |
+| `A` | 0.608 | 5.0 / 3.3 | 14.4 / 9.8 | 0.259 | 7.0 / 4.8 | 13.1 / 9.8 |
+| `llm_dad` | 0.678 | 5.0 / 3.0 | 15.2 / 9.8 | 0.179 | 7.5 / 5.2 | 12.5 / 10.3 |
+| `rules_dad` | 0.685 | 5.6 / 3.1 | 15.1 / 10.1 | 0.234 | 7.3 / 4.6 | 13.0 / 10.3 |
+| `B` | 0.670 | 5.7 / 3.1 | 12.6 / 8.3 | 0.231 | 7.2 / 4.4 | 11.1 / 8.3 |
+| `llm_review` | 0.660 | 4.7 / 2.5 | 11.5 / 8.5 | 0.247 | 8.0 / 4.5 | 9.8 / 9.6 |
+| `rules_repair` | 0.580 | 5.2 / 3.2 | 10.7 / 5.3 | 0.197 | 7.9 / 4.6 | 10.1 / 6.5 |
+| `AB` | 0.734 | 5.1 / 2.9 | 13.2 / 8.8 | 0.218 | 7.1 / 4.5 | 11.2 / 8.0 |
+| `ABi` | 0.719 | 5.2 / 3.0 | 12.1 / 8.4 | 0.243 | 7.9 / 4.9 | 11.6 / 8.7 |
+
+### 6.4 Paired Differences vs Baseline (20 Writer-Project Pairs, 3 Repeats Averaged)
+
+*Negative ΔHyd = fewer smells (better). Positive ΔPassRate = higher test pass rate (better).*
+
+| Condition | Pairs | ΔHyd (All) | ΔHyd (Med+High) | ΔPassRate |
+|---|---|---|---|---|
+| `nudge` | 20 | −0.48 | −0.23 | +0.033 |
+| `A` | 20 | −0.58 | +0.07 | −0.016 |
+| `llm_dad` | 20 | −0.32 | +0.10 | −0.021 |
+| `rules_dad` | 20 | −0.13 | −0.15 | +0.010 |
+| `B` | 20 | −0.12 | −0.27 | +0.001 |
+| `llm_review` | 20 | −0.25 | −0.48 | +0.004 |
+| `rules_repair` | 20 | −0.05 | −0.12 | −0.061 |
+| `AB` | 20 | −0.45 | −0.28 | +0.027 |
+| `ABi` | 20 | −0.05 | −0.02 | +0.032 |
+
+### 6.5 Key Takeaways (Full 600 Runs)
+1. **Method A (`A`)** gives the largest total smell reduction (`−0.58`), with a slight correctness drop (`−0.016`).
+2. **Stacked `AB`** reduces both total (`−0.45`) and medium+high (`−0.28`) smells while *improving* test pass rate (`+0.027`); on `vertex`, `AB` reaches the highest pass rate (`0.734` vs `0.673` baseline).
+3. **`llm_review`** achieves the largest medium+high smell reduction (`−0.48` overall; `2.5` vs `3.2` on `vertex`) without hurting correctness (`+0.004`).
+4. **`rules_repair`** cuts `RulesB` the most (`9.8 → 5.9`) but causes the steepest correctness drop (`−0.061` ΔPassRate) without reducing judge-detected smells (`−0.05`).
+5. **Writer gap:** `vertex` (Gemini) passes `67.3%` of baseline tests with `5.5` smells, whereas `nim` (Nemotron) passes `22.6%` with `7.6` smells.
 
 ---
 
@@ -186,10 +183,8 @@ Each completed condition (`code/` directory, excluding test scaffolds) is scored
 
 - **Done:**
   - `600 / 600` generations complete.
-  - `411 / 600` local `score.json` files populated (`388` Claude Sonnet, `23` MiniMax M3.1 Flash).
-  - `judge-hydrogen` (`gemini-4-hydrogen` on Ada) running on all 600 codebases, prioritizing the 388 Claude-scored runs first.
+  - `600 / 600` scored with `gemini-4-hydrogen` (`judge_hydrogen` + 52 consistency repeats), hidden unit tests, PyExamine, `rules_a`, and `rules_b` (`bench/runs/scores.csv` has 600 rows).
+  - `388 / 600` also retain `claude-sonnet-5-5` judgements (`judge`) for cross-judge comparison.
 - **Left:**
-  1. Wait for `judge-hydrogen` on Ada to finish all 600 runs, then `rsync` `score.json` files back to local `bench/runs/`.
-  2. Run `python bench/score.py --runs-dir runs --no-judge` locally to populate `tests`, `rules_a`, `rules_b`, `pyexamine`, and `scores.csv` for the remaining 189 `vertex` runs.
-  3. Update `score.py` / `analyze.py` to support reading `judge_hydrogen` (and comparing `judge` vs `judge_hydrogen` on the 388 overlapping runs) and run `python bench/analyze.py --runs-dir runs`.
-  4. Finalize the project report with the complete 600-run statistics.
+  1. Update `bench/score.py` `flatten()` / `bench/analyze.py` to read `judge_hydrogen` (currently `analyze.py` reads `judge`) and run `python bench/analyze.py --runs-dir runs` for bootstrap 95% CIs and detector precision/recall.
+  2. Finalize the project report with the complete 600-run tables and per-group (`clean_spec` vs `spec_smells`) breakdowns.
