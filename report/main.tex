@@ -250,43 +250,41 @@ Flag argument & code & -- & G+J \\
 
 \subsection{Method A: design-time advisory}
 
-\paragraph{Rationale.} A design flaw costs least to remove before any code depends on it. A class
-diagram is also small and structured, so a 1.5B model with a 4k-token context can read all of it.
-That is not true of a multi-file codebase.
+\paragraph{Idea.} Catching a design problem before any code exists is much cheaper than untangling
+it later. A class diagram is also short and structured, so a 1.5B model with a 4k-token window can
+read the whole thing in one pass---something it cannot do for a multi-file codebase.
 
-\paragraph{Training data by construction.} Real diagrams with smell labels do not exist at the
-scale needed for fine-tuning, so we \emph{generate} them. A generator produces Mermaid class
-diagrams (classes, attributes, methods, dependency and inheritance edges) with varied naming
-styles. A deterministic analyser (\texttt{smell\_rules.py}) labels them with metric rules: a god
-class has $\geq$12 methods and $\geq$4 outgoing dependencies; a hub has $\geq$5 incoming and
-$\geq$5 outgoing dependencies; cycles are strongly connected components found with Tarjan's
-algorithm \cite{tarjan1972dfs}; a deep hierarchy has a leaf at depth $\geq$4; a wide hierarchy has
-$\geq$8 direct children; a data class has $\geq$6 attributes and no methods. The code-smell
-generator injects smells together with \emph{hard negatives} (for example, a method with four
-parameters) so that the model must learn the threshold rather than the topic. Severity is
-derived from how far a metric exceeds its threshold.
+\paragraph{Synthetic training data.} Large collections of labelled UML diagrams do not exist, so we
+generate Mermaid class diagrams (classes, attributes, methods, dependency and inheritance edges)
+across varied naming styles and layouts. One shared module (\texttt{smell\_rules.py}) parses the
+rendered diagram text and labels it with explicit rules: a god class has $\geq$12 methods and
+$\geq$4 outgoing dependencies; a hub has $\geq$5 incoming and $\geq$5 outgoing dependencies; cycles
+are strongly connected components found with Tarjan's algorithm \cite{tarjan1972dfs}; a deep
+hierarchy has a leaf at depth $\geq$4; a wide hierarchy has $\geq$8 direct subclasses; and a data
+class has $\geq$6 attributes and no methods. For code smells, we inject flaws into existing classes
+alongside \emph{hard negatives} (for example, a 4-parameter method, or a dedicated
+\texttt{EmailAddress} value object) so the model learns the actual rule instead of guessing from
+class or parameter names.
 
-\paragraph{Models.} Two LoRA adapters \cite{hu2022lora} (rank 16, $\alpha$=16, on all attention and
-MLP projections, about 1.2\% of parameters) are trained on a shared 4-bit Qwen2.5-1.5B-Instruct base
-\cite{qwen2024qwen25,dettmers2023qlora}: one for design smells and one for diagram-inferred code
-smells. The loss is computed only on the assistant turn, so the model learns to produce the
-answer format rather than to reproduce prompts. Training fits on a free Colab T4.
+\paragraph{Models and evidence-first output.} We fine-tune two 4-bit LoRA adapters
+\cite{hu2022lora} (rank 16, $\alpha$=16, roughly 1.2\% of parameters) on a shared
+\texttt{Qwen2.5-1.5B-Instruct} base \cite{qwen2024qwen25,dettmers2023qlora}: one for design smells
+(6,000 train diagrams) and one for code smells (5,000 train diagrams), computing loss only on the
+assistant reply. Because small models struggle to count methods and edges in one shot, the design
+adapter writes its evidence first---per-class counts, cycles, and inheritance chains---before
+listing smells. Severity is then computed deterministically from those counts rather than guessed
+by the model. Both adapters train on a single free GPU.
 
-\paragraph{Serving.} One MCP server \cite{anthropic2024mcp} loads the base model once and exposes
-\texttt{read\_design\_doc}, \texttt{detect\_design\_smells} and \texttt{detect\_code\_smells}. Each
-detector swaps in its adapter and uses the exact system prompt from training. A
-\texttt{base} mode disables the adapters and uses the skill text as the prompt instead, which gives an
-untrained control. Because the server speaks MCP, an agent can use it as a tool without
-pipeline-specific glue. The server also reserves output tokens and refuses diagrams that would
-overflow the 4,096-token context. It does not truncate them silently.
-
-\paragraph{The advisory.} Validated findings become a DAD: a table with ID, smell, location,
-severity, explanation (including the metric evidence, such as ``14 methods, 6 outgoing
-dependencies'') and a suggested fix taken from the skill file. Members of one cycle are grouped
-into a single row, and rows are sorted by severity. The DAD is added to the generator's prompt
-with an instruction to avoid the listed flaws while keeping the public interface in the
-design. The DAD is the only thing that differs between Method~A's prompt and the baseline
-prompt.
+\paragraph{Serving and the advisory.} One local MCP server \cite{anthropic2024mcp} loads the base
+model once and exposes \texttt{read\_design\_doc}, \texttt{detect\_design\_smells} and
+\texttt{detect\_code\_smells}. It swaps in the matching adapter, imports the exact training prompts
+from \texttt{smell\_rules.py}, reserves output tokens so long diagrams are refused rather than
+silently cut off, and offers an adapter-disabled mode for untrained controls. Validated findings
+become a Design Advisory Document (DAD): a Markdown table with ID, smell, location, severity,
+metric evidence (such as ``14 methods, 6 outgoing dependencies''), and a suggested fix from the
+skill file. All classes in a dependency cycle are grouped into a single row, and rows are sorted by
+severity. The DAD is appended to the writer's prompt; everything else stays identical to the
+baseline.
 
 \subsection{Method B: post-generation gate, judge and repair}
 
@@ -534,14 +532,19 @@ server per GPU in a SLURM job. All 600 generations finished in 3\,h\,46\,min wit
 
 \subsection{Component validation}
 
-Before the joint benchmark, each component was evaluated on its own. Method~A's design adapter
-scored F1 0.45--0.94 per smell on held-out synthetic diagrams, and the code adapter scored 1.00. On
-three hand-built diagrams, recall fell to 0.14 (design) and 0.50 (code), at precision 1.00. The
-adapters learned the generator's surface forms; for example, they missed a 7-parameter method
-because the training data used \texttt{arg0}-style names. They did stay silent on a clean diagram,
-whereas the untrained base model produced three false positives. Method~B's judge reached precision
-0.88 and recall 0.93 on its labelled mock codebase, but on real code it rubber-stamped flag
-arguments (96\% confirmed) and was over-cautious on duplicated logic (3\%).
+Before the joint benchmark, each component was tested on its own. Method~A's v2 code-smell adapter
+reached 0.989 micro-F1 in-distribution (0/500 invalid JSON, 90/90 clean accuracy) and held up
+across four held-out out-of-distribution splits: unseen Mermaid syntax (0.954), unseen domain
+names (0.977), 2.5$\times$ larger diagrams (0.991), and unseen lexical synonyms such as
+\texttt{vat}, \texttt{gst}, \texttt{iban} and \texttt{ttl} that never appeared in training or the
+prompt (0.963), with 100\% clean accuracy (298/298) overall. The v2 design adapter scored
+0.895--0.948 F1 on all four 1-hop counting smells (God Class 0.948, Wide Hierarchy 0.932, Data
+Class 0.902, Hub-like 0.895), held up on unseen names and 39-class diagrams (God Class 0.940), and
+reached 69.2\% derived severity accuracy with only 1/1,400 invalid JSON. However, it remained weak
+on the two multi-hop graph-traversal smells---Cyclic Dependency (0.283) and Deep Hierarchy
+(0.319)---which pulled overall micro-F1 down to 0.503 (macro-F1 0.713). Method~B's judge reached
+precision 0.88 and recall 0.93 on its labelled mock codebase, but on real code it rubber-stamped
+flag arguments (96\% confirmed) and was over-cautious on duplicated logic (3\%).
 
 \subsection{Shared benchmark}
 
@@ -684,6 +687,56 @@ which is larger than most effects. The two judges rank runs similarly (Spearman 
 the direction of the effect for four of nine conditions. The only significant judge result is that
 \cond{llm\_review} reduces medium- and high-severity smells by 0.48 (CI [$-$0.88, $-$0.12]) from 4.0.
 73--83\% of planted design smells are still detected in every condition.
+
+\subsection{Method A standalone study and live case study}
+\label{sec:aext}
+
+Outside the multi-file benchmark, we also evaluated Method~A in its original single-file setting
+(turning a requirements sentence and Mermaid diagram into one runnable Python file, with no
+multi-file module layout locking the structure).
+
+\paragraph{600-file standalone study.} Across 15 multi-domain diagrams, 8 conditions and 5 repeats
+(600 generated files, all compiling and importing cleanly), average smells per project dropped from
+2.76 with no advice to 1.63 with a generic reminder and 1.53 with intentionally misleading advice.
+Accurate diagram-specific advice cut smells in half again: Method~A's fine-tuned 1.5B SLM reached
+0.85 smells per project (a 69\% drop), matching the rule-based oracle (0.89) and Gemini as detector
+(0.91). Checking method coverage by hand (normalising Gemini's \texttt{snake\_case} renames) showed
+a clear trade-off: \cond{baseline} kept 88\% of the diagram's methods and untrained \cond{B\_fair}
+kept 85\%, whereas conditions that actively refactored smells kept 64--69\% (Method~A 69\%, oracle
+64\%, Gemini 66\%).
+
+\paragraph{Live case study on \texttt{expense\_ledger}.} To see this up close on an unmodified
+benchmark diagram, we ran all five main conditions live on a T4 GPU using the verbatim 15-class
+\texttt{expense\_ledger} diagram (mixed colon/space syntax, Python \texttt{snake\_case}, and the
+unseen synonym \texttt{Account.iban}) with \texttt{gemini-3.5-flash-lite}. On detection, our 1.5B
+SLM scored 0.83 F1 on code smells and 0.50 F1 on design smells (catching both the \texttt{LedgerManager}
+god class and the \texttt{Claim} data class, while missing the 2-class cycle) using 447.2\,J of net
+local GPU energy (idle 27.4\,W) and zero extra cloud tokens. Gemini as detector scored 0.89 on
+design smells but 0.00 on code smells while spending 3,029 extra cloud tokens. In generation,
+Method~A produced the cleanest code of all five conditions (Table~\ref{tab:case}): 7 total AST
+smells versus 17 for \cond{baseline} ($-$59\%), 10 for the oracle and 15 for Gemini as detector; it
+cut magic numbers from 14 to 4, stayed compact (266 LOC), and was the only condition to eliminate
+the god class, whereas the generic reminder failed to compile. Together with Table~\ref{tab:main},
+this clarifies \emph{when} design-time advice works: strongly when the writer is free to reshape a
+single-file implementation, and weakly when multi-file specs lock the class layout in place.
+
+\begin{table}[t]
+\caption{Live single-file case study on the verbatim \texttt{expense\_ledger} diagram (T4 GPU,
+\texttt{gemini-3.5-flash-lite}). Generic nudge failed to compile.}
+\label{tab:case}
+\footnotesize
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Condition & Comp. & LOC & Smells & God & Magic & Det.\ cost \\
+\midrule
+\cond{baseline} & Yes & 256 & 17 & 1 & 14 & -- \\
+\cond{generic\_nudge} & No & -- & -- & -- & -- & -- \\
+\cond{A} (1.5B SLM) & Yes & 266 & \textbf{7} & \textbf{0} & \textbf{4} & 447\,J GPU \\
+\cond{oracle\_dad} & Yes & 322 & 10 & 1 & 7 & $<$0.01\,s CPU \\
+\cond{gemini\_det} & Yes & 337 & 15 & 1 & 11 & 3,029 tok \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Method B extensions (outside the benchmark)}
 \label{sec:bext}
