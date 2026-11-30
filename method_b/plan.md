@@ -66,7 +66,9 @@ during generation                     |
 - [x] Shared tools for Part 2 (`fixing/`): prompt guard, LLM reviewer and cross-file fixes.
 - [x] `smells features` and `smells iterate`, piloted with real models on gymdesk
 - [x] Part 2 starting code and labels: 630 lines, 42 of 42 tests passing, 14 smells
-- [ ] Part 2 repairs, final labels and analysis
+- [x] Part 2 repairs, final labels and analysis (reduced scope: one project, one repeat)
+- [x] One exploratory `in_loop` run per main project
+- [ ] Report
 
 ---
 
@@ -570,6 +572,75 @@ how many were labelled.
 | `event_scheduler` | `in_loop_gates` | | | | | | |
 | `event_scheduler` | `in_loop` | | | | | | |
 | `event_scheduler` | `llm_review` | | | | | | |
+
+### Part 2: results for this run (reduced scope)
+
+All three runs used the same setup (tag `method-b-part2-v1`): `shop_orders`, one repeat, up
+to 2 rounds, and 14 labelled smells in the starting code. **These results are preliminary.**
+
+| | `llm_only` | `all_candidates` | `slm` |
+|---|---|---|---|
+| Findings in each round | 0 | 35, 20 | 15, 9 |
+| Original smells fixed / partly fixed / still there | 0 / 0 / 14 | 7 / 2 / 5 | 8 / 0 / 6 |
+| New smells | 0 | 1 | 4 |
+| Net fixes (fixed minus new) | 0 | 6 | 4 |
+| Fixed: existing or from features (of 6) / added (of 6) / unclear (of 2) | 0 / 0 / 0 | 3 / 3 / 1 | 3 / 4 / 1 |
+| Tests passing after each round (of 42) | 42 | 42, 12 | 19, 19 |
+| Gemini calls | 7 | 13 | 8 |
+| Gemini tokens (input / output) | 68,155 / 70 | 21,154 / 15,582 | 13,733 / 11,062 |
+| SLM calls / time | – | – | 51 / 1,663 s |
+| Repair time | 22 s | 98 s | 1,693 s |
+| Gemini tokens per net fix | no net improvement | 6,123 | 6,199 |
+| Repair time per net fix | no net improvement | 16 s | 423 s |
+
+- **Neither edited version is usable.** In `slm`, `checkout.py` calls `Order.get_skus()`. In
+  `all_candidates`, `pricing.py` calls `OrderLine.matches_category()`. Neither method exists.
+  Most repairs edit one file at a time, and the import check can't find missing methods.
+  `slm`'s `_item_rows` fix also uses attributes that don't exist. We found no test-runner
+  error, so these count as model failures. Nothing was changed or rerun, and the costs per
+  net fix aren't for working repairs.
+- **`llm_only` found nothing**, so it made no edits. Its passing tests don't show that its
+  repairs are safe. All 7 reviews were valid, and no findings were dropped.
+- **Round-1 findings against the starting labels:** rules and gates gave 35 findings and
+  7 clear matches (precision 20%). `slm` had 15 findings and the same 7 matches (47%). Of
+  its 11 SLM-confirmed findings, 3 were smells, 2 were borderline and 6 were false alarms.
+  They found 3 of the 10 smells of the six judged types, and none of the 3 duplicated-logic
+  smells. All 4 rule findings were correct. Some unfiltered findings may also match the
+  quantity smell, but they don't name the concept. If they do, filtering removed one real smell.
+- **One false alarm may have led to new smells:** it said `Inventory._move` formats SKUs. The
+  final version has new SKU-formatting code, which is part of 3 of `slm`'s 4 new smells. We
+  haven't shown that the false alarm caused them.
+- **Labels:** the two blind sets agree on 87% of smells (25 and 21, 20 in both). After
+  settling, there are 27 smells and 7 borderline cases. Fixed, partly fixed and still-there
+  results come from comparing the code and labels once, without hiding the method names.
+- **Label changes:** identical code (`llm_only`) had 13 smells this time and 14 before, with
+  11 in both. A rule saved before labelling counts it as 0 fixed and 0 new. A difference of
+  1-2 smells between methods isn't meaningful. Two of `slm`'s new smells overlap and were
+  decided in settling. Without them, it has 2 new smells and 6 net fixes.
+- **Settling check:** that session read part of one copy of the design and skipped another.
+  All three items have the same design.
+
+### Exploratory `in_loop` runs (after Part 1a)
+
+One run per project, started after the Part 2 repairs. A script added the prompt cut-off
+check without changing the frozen code. No judge prompts were cut off. Rewrites that break
+the code aren't undone. **The code isn't labelled**, so these runs show that the process
+works, whether the code works and what it costs. They don't show whether feedback prevents
+smells. Core code changed after Part 1a (Gemini thought signatures only), and the Part 1a
+runs were at a different time, so this is only a rough cost comparison.
+
+| Project | Tests passed | Files rewritten / given feedback | Gemini calls | Gemini tokens | SLM calls / time | Generation time | Part 1a mean: tokens / time |
+|---|---|---|---|---|---|---|---|
+| `library_system` (pilot) | 21 of 21 | 0 / 2 | 8 | 34,085 | 24 / 853 s | 882 s | – |
+| `shop_orders` | 20 of 20 | 5 / 5 | 14 | 68,285 | 49 / 1,163 s | 1,196 s | 30,625 / 20 s |
+| `event_scheduler` | 22 of 22 | 2 / 3 | 9 | 34,134 | 12 / 290 s | 309 s | 20,522 / 23 s |
+
+- **Remaining findings:** 5 of the 10 files given feedback still had findings when they were
+  accepted. In 3 of them, Gemini didn't send a rewrite. "No findings" doesn't mean there
+  are no smells.
+- **Scoring fix:** Pylint first failed because the script used a relative path. The saved
+  code was scored again with a full path. The code and test results didn't change. Part 1a
+  used full paths.
 
 ### Part 2: starting sets (if chosen)
 
