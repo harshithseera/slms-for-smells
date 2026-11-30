@@ -624,9 +624,8 @@ to 2 rounds, and 14 labelled smells in the starting code. **These results are pr
 
 One run per project, started after the Part 2 repairs. A script added the prompt cut-off
 check without changing the frozen code. No judge prompts were cut off. Rewrites that break
-the code aren't undone. **The code isn't labelled**, so these runs show that the process
-works, whether the code works and what it costs. They don't show whether feedback prevents
-smells. Core code changed after Part 1a (Gemini thought signatures only), and the Part 1a
+the code aren't undone. These runs show that the process works, whether the code works and
+what it costs. **One run per project can't show whether feedback prevents smells.** Core code changed after Part 1a (Gemini thought signatures only), and the Part 1a
 runs were at a different time, so this is only a rough cost comparison.
 
 | Project | Tests passed | Files rewritten / given feedback | Gemini calls | Gemini tokens | SLM calls / time | Generation time | Part 1a mean: tokens / time |
@@ -638,6 +637,32 @@ runs were at a different time, so this is only a rough cost comparison.
 - **Remaining findings:** 5 of the 10 files given feedback still had findings when they were
   accepted. In 3 of them, Gemini didn't send a rewrite. "No findings" doesn't mean there
   are no smells.
+- **Labels:** the 2 main `in_loop` versions and all 6 Part 1a versions were labelled
+  together, shuffled and with the mode hidden, using rules saved beforehand. Agreement was
+  88% (17 smells in each set, 15 in both). After settling, there are 18 smells and 10
+  borderline cases. `library_system` was the pilot, so it wasn't included.
+
+  | Project | Part 1a repeats 1 / 2 / 3 (new labels) | Mean | `in_loop` |
+  |---|---|---|---|
+  | `shop_orders` | 2 / 1 / 3 | 2.0 | 1 |
+  | `event_scheduler` | 3 / 3 / 3 | 3.0 | 2 |
+
+- **No clear effect:** each `in_loop` version has one smell fewer than its Part 1a mean. Labels
+  on identical code vary this much, and `shop_orders` repeat 2 also has only 1 smell.
+- **Part 1a doesn't change:** its original 12 smells, mean of 4.0 and decision are the same.
+  The new labels are only for this comparison. They include the same 12 smells plus one more
+  in each `event_scheduler` version (`Calendar.add` / `add_recurring` duplication).
+- **Depends on a few labels:** the check called that duplication borderline in all 4
+  `event_scheduler` versions. Both sets called it a smell, so it stays. Without it, the
+  counts are 2 / 2 / 2 and 1. Settling decided 2 Part 1a magic-number labels in
+  `shop_orders`. Without them, the counts are 1 / 1 / 2 and 1. The other 5 flagged labels
+  stay *not a smell*; the check called them borderline, so they don't affect the counts.
+- **Source of feedback:** all 3 findings sent for `event_scheduler` were long methods found
+  by rules. None came from its 12 SLM calls (290 s). All the `shop_orders` findings sent
+  came from SLM judges.
+- **Label notes:** 3 rows in the first set listed the same name twice. The repeat was removed
+  without changing any labels, before the key was opened. The settling session read part of
+  2 design copies and skipped 3, but read at least one full copy for each project.
 - **Scoring fix:** Pylint first failed because the script used a relative path. The saved
   code was scored again with a full path. The code and test results didn't change. Part 1a
   used full paths.

@@ -28,3 +28,6 @@ docs/progress_report.md
 method_b/results/
 docs/ai_usage.md
 docs/report/
+
+# local backup of files that are not on GitHub
+/backup/
